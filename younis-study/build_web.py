@@ -1,4 +1,4 @@
-"""Builds the standalone website (GitHub Pages) into /home/user/Younis-Ajaj/docs from the shared source parts."""
+"""Builds the standalone website (GitHub Pages) into ../docs from the source parts in src/."""
 import json, os, re, pathlib
 
 BASE = pathlib.Path(__file__).parent
@@ -52,13 +52,13 @@ head = f"""<!doctype html>
 <meta name="description" content="{DESC}">
 <meta name="theme-color" content="#F4F6FB" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0A1020" media="(prefers-color-scheme: dark)">
-<meta property="og:title" content="يونس | منصة المذاكرة">
+<meta property="og:title" content="يونس | منصة المذاكرة الذكية">
 <meta property="og:description" content="{DESC}">
 <meta property="og:type" content="website">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<title>يونس | منصة المذاكرة</title>
+<title>يونس | منصة المذاكرة الذكية</title>
 {fonts}
 <style>:root{{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}}body{{margin:0}}img{{max-width:100%}}[hidden]{{display:none!important}}</style>
 """
@@ -76,14 +76,14 @@ T.en.feats=T.en.feats.slice(); T.en.feats[3]=["Ask Younis","A chat assistant tha
 Object.assign(T.ar,{l_sub:"خطة مذاكرة يوماً بيوم تُبنى على موادك أنت، غرفة تركيز بأصوات هادئة، ملخصات واختبارات من ملفاتك، ومراجعة تثبّت المعلومة حتى يوم الامتحان.",tutorLede:"ارفع ملفات مادتك أو الصق المحتوى، واحصل على أهم ما فيه واختبار منه داخل متصفحك. وإذا فعّلت المعلّم الذكي بمفتاحك، يُرسل ما تطلب شرحه أو تحليله إلى Anthropic فقط."});
 Object.assign(T.en,{l_sub:"A day-by-day study plan built on your own courses, a calm focus room, summaries and quizzes from your files, and review that makes it stick until exam day.",tutorLede:"Upload your course files or paste the content, and get its key points and a quiz from it inside your browser. If you turn on the AI tutor with your key, what you ask it to explain or analyse is sent to Anthropic only."});
 Object.assign(T.ar,{
- title:"يونس | منصة المذاكرة",
+ title:"يونس | منصة المذاكرة الذكية",
  l_t4:"يعمل بدون إنترنت بعد أول زيارة",
  webAI:"جرّب المعلّم الذكي الكامل على نسخة Claude",
  tutorOff:"المعلّم في هذا الموقع يعمل بخوارزمية تحليل نصوص داخل متصفحك، بلا إرسال ملفاتك إلى أي خادم: ارفع ملف مادتك لتحصل على أهم جمله واختبار منه.",
  faqs:[["هل الموقع مجاني؟","نعم، بالكامل وبلا إعلانات ولا تسجيل."],["أين تُحفظ بياناتي؟ وهل يراها غيري؟","تُحفظ في متصفحك على جهازك فقط، ولا يراها أحد غيرك، ولا تُرسل إلى أي خادم إلا إذا فعّلت المعلّم الذكي بمفتاحك: عندها يُرسل ما تطلب شرحه أو تحليله إلى Anthropic مباشرة. نزّل نسخة احتياطية من صفحة «إنجازي» لتنقلها إلى جهاز آخر."],["هل يعمل بدون إنترنت؟","نعم، بعد أول زيارة يعمل الموقع بدون اتصال، ويمكنك تثبيته على شاشة جوالك كتطبيق."],["هل يناسب طلاب المدارس؟","نعم، فيه مسار للمدرسة وللتوجيهي والثانوية العامة، ومسار للجامعة."],["هل مواقيت الصلاة دقيقة؟","هي حسابات فلكية تقريبية قد تختلف دقائق عن التقويم الرسمي في بلدك، وتستطيع إيقافها في أي وقت."]]
 });
 Object.assign(T.en,{
- title:"Younis | Study platform",
+ title:"Younis | Smart study platform",
  l_t4:"Works offline after your first visit",
  webAI:"Try the full AI tutor on the Claude version",
  tutorOff:"The tutor on this site runs a text-analysis algorithm inside your browser, without sending your files to any server: upload your course file to get its key sentences and a quiz from it.",
@@ -110,7 +110,7 @@ self.addEventListener("fetch",e=>{
 """ % (ver, json.dumps(assets))
 (OUT / "sw.js").write_text(sw, encoding="utf8")
 
-manifest = {"name": "يونس | منصة المذاكرة", "short_name": "يونس", "description": DESC, "lang": "ar", "dir": "rtl",
+manifest = {"name": "يونس | منصة المذاكرة الذكية", "short_name": "يونس", "description": DESC, "lang": "ar", "dir": "rtl",
             "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#F4F6FB", "theme_color": "#15213B",
             "icons": [{"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
                       {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"},

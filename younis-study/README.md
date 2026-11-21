@@ -2,12 +2,14 @@
 
 # يونس: منصة المذاكرة الذكية
 
+> مساعدك الدراسي الذكي، باسم صانعه يونس أبو عجاج.
+
 **منصة مذاكرة عربية مجانية لطلاب المدرسة والتوجيهي والجامعة:** خطة يومية تُبنى على موادك أنت، ومساعد محادثة «اسأل يونس»، وغرفة تركيز، ومعلّم ذكي، ومراجعة متباعدة، ودفتر أخطاء، وأوقات الصلاة والتاريخ الهجري.
 
 - **الموقع:** https://younis-ajaj.github.io/Younis-Ajaj/
 - **نسخة Claude** (المعلّم الذكي يعمل فيها بحساب Claude بلا مفتاح): https://claude.ai/artifact/TXJqkw8BpsTdVT36RQevMt
 
-![الصفحة الرئيسية ليونس](assets/landing.png)
+![الصفحة الرئيسية](assets/landing.png)
 
 ## المزايا
 
@@ -66,7 +68,7 @@
 
 ```
 docs/                  الموقع المنشور (GitHub Pages من مجلد /docs)
-younis/
+younis-study/
   src/                 الكود المصدري مقسّماً حسب الميزة
     00-head.html … 25-landing.html   الواجهة والصفحة الرئيسية
     30-i18n.js, 35-i18n2.js          النصوص العربية والإنجليزية
@@ -85,7 +87,7 @@ younis/
 ```
 
 ```bash
-cd younis
+cd younis-study
 python3 build_web.py          # بناء الموقع
 npm install                   # playwright وaxe-core للاختبارات
 node tests/e2e.js             # تشغيل الفحوصات
@@ -94,7 +96,7 @@ node tests/e2e.js             # تشغيل الفحوصات
 **النشر:** يُنشر الموقع على GitHub Pages من فرع `gh-pages`، الذي يحمل محتوى مجلد `docs/`. بعد أي تعديل:
 
 ```bash
-python3 younis/build_web.py && node younis/tests/e2e.js
+python3 younis-study/build_web.py && node younis-study/tests/e2e.js
 git add -A && git commit -m "..."
 git subtree split --prefix docs -b gh-pages && git push origin gh-pages
 ```

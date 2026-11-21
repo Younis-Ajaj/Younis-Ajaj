@@ -1,4 +1,4 @@
-// End-to-end checks for the Younis website (docs/), served over HTTP with its real CSP.
+// End-to-end checks for the Younis study website (docs/), served over HTTP with its real CSP.
 const { chromium } = require('playwright');
 const http = require('http'); const fs = require('fs'); const path = require('path');
 const ROOT = path.join(__dirname, '..', '..', 'docs');
