@@ -24,7 +24,12 @@
 
 ## 🚀 Projects
 
-Coming soon...
+### [Younis (يونس): Arabic study platform](younis/)
+A free exam-preparation website for school and university students: personal study plan, "Ask Younis" chat assistant, focus room, AI tutor (Claude), spaced-repetition review, mistake notebook, prayer-aware breaks and Hijri date.
+Live: https://younis-ajaj.github.io/Younis-Ajaj/
+
+### [Internet Applications Development, Phase I](iad-phase1/)
+HTML/CSS prototype and report for a university course.
 
 ## 📫 Contact
 
