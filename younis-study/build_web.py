@@ -127,7 +127,21 @@ for f in sorted((DATA / "catalog").glob("*.json")):
                       "programs": len(c["programs"]), "fetched": c["fetched"]})
 (OUT / "data" / "catalog" / "index.json").write_text(json.dumps(cat_index, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
 
-assets = ["./", "./index.html", "./js/i18n.js", "./js/web.js", "./js/app.js", "./manifest.webmanifest", "./fonts/fonts.css", "./icons/icon-192.png", "./icons/icon-512.png", "./data/unis/index.json", "./data/catalog/index.json"]
+# ---- cache busting: every script URL carries a hash of its content, so a new deploy can never
+#      pair a fresh page with stale code, and browsers fetch changed files immediately
+import hashlib
+versioned = []
+page = (OUT / "index.html").read_text(encoding="utf8")
+for name in ["i18n.js", "web.js", "app.js"]:
+    h = hashlib.sha256((OUT / "js" / name).read_bytes()).hexdigest()[:10]
+    old = f'src="js/{name}"'
+    assert page.count(old) == 1, name
+    page = page.replace(old, f'src="js/{name}?v={h}"')
+    versioned.append(f"./js/{name}?v={h}")
+(OUT / "index.html").write_text(page, encoding="utf8")
+html = page
+
+assets = ["./", "./index.html", *versioned, "./manifest.webmanifest", "./fonts/fonts.css", "./icons/icon-192.png", "./icons/icon-512.png", "./data/unis/index.json", "./data/catalog/index.json"]
 import hashlib
 ver = hashlib.sha256((html + (OUT / "js" / "app.js").read_text(encoding="utf8") + (OUT / "js" / "i18n.js").read_text(encoding="utf8") + web).encode("utf8")).hexdigest()[:10]
 sw = """const CACHE="younis-%s";
@@ -137,7 +151,9 @@ self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(ks=>Promise.
 self.addEventListener("fetch",e=>{
   const u=new URL(e.request.url);
   if(e.request.method!=="GET"||u.origin!==self.location.origin) return;
-  e.respondWith(fetch(e.request).then(res=>{
+  // always ask the server first ("no-cache" = revalidate): unchanged files cost a tiny 304, changed files arrive at once
+  const fresh=e.request.mode==="navigate"?new Request(e.request.url,{cache:"no-cache",credentials:"same-origin"}):new Request(e.request,{cache:"no-cache"});
+  e.respondWith(fetch(fresh).then(res=>{
     if(res.ok&&res.type==="basic"){const cp=res.clone();caches.open(CACHE).then(c=>c.put(e.request,cp))}
     return res;
   }).catch(()=>caches.match(e.request).then(hit=>hit||caches.match("./index.html"))));
