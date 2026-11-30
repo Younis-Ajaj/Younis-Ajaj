@@ -752,26 +752,66 @@ function teach(kind,extraTopic){
   stream();
 }
 
-/* ---------- quiz and timed exam ---------- */
-var examTimer=0;
+/* ---------- quiz and timed exam: six question types, shaped by the student's university exams ---------- */
+var examTimer=0, QTYPES=["mcq","tf","fill","match","order","short"];
+/* how many of each type for each kind of exam (the free on-device model gets a lighter set) */
+var QMIX={quick:{mcq:3,tf:1,fill:1,match:1,order:1,short:1},first:{mcq:5,tf:2,fill:2,match:1,order:1,short:1},second:{mcq:5,tf:2,fill:2,match:1,order:1,short:1},final:{mcq:6,tf:3,fill:2,match:2,order:1,short:2}};
+var QMIX_LOCAL={quick:{mcq:2,tf:1,fill:1,match:1,short:1},first:{mcq:3,tf:2,fill:1,match:1,order:1,short:1},second:{mcq:3,tf:2,fill:1,match:1,order:1,short:1},final:{mcq:4,tf:2,fill:2,match:1,order:1,short:1}};
+function examKind(){var v=$("examType")?$("examType").value:"quick"; return QMIX[v]?v:"quick"}
+function examBrief(kind){
+  var s=uniSys(), part=s&&s.assess.filter(function(a){return a.k===kind})[0], uni=state.uni&&state.uni.uname?state.uni.uname:"";
+  if(kind==="first"||kind==="second") return "This is a practice version of the student's "+(kind==="first"?"first":"second")+" written test"+(part?" ("+part.w+"% of the course grade, held in week "+part.weeks+" of the semester"+(uni?" at "+uni:"")+")":"")+": cover the material taught up to that point and mix recall with application. ";
+  if(kind==="final") return "This is a practice version of the student's comprehensive written final exam"+(part?" ("+part.w+"% of the course grade"+(uni?" at "+uni:"")+")":"")+": cover the whole course, with more analytical and applied questions. ";
+  return "";
+}
 function runQuiz(base){
-  var box=$("quiz"); tctl=new AbortController(); busy(true); tErr(""); $("tutorPanel").hidden=true; $("feyBox").hidden=true;
+  var box=$("quiz"), kind=examKind(), mix=(sample&&sample.local?QMIX_LOCAL:QMIX)[kind];
+  tctl=new AbortController(); busy(true); tErr(""); $("tutorPanel").hidden=true; $("feyBox").hidden=true;
   box.innerHTML='<div class="sheet" style="margin-top:16px"><p class="soft" style="margin:0">'+L().qWriting+'</p></div>';
-  var prompt=base+"Write a demanding quiz of 8 multiple-choice questions in the style of "+(state.tutor.level==="school"?"school":"university")+" exams: ordered from easy to hard, at least half applied or analytical, with convincing wrong options. "+
-    (state.lang==="en"?"Write the questions in English.":"اكتب الأسئلة والخيارات والشرح بالعربية مع إبقاء المصطلحات العلمية بالإنجليزية بين قوسين.")+
-    "\nReturn JSON only, with no other text, in this shape: {\"questions\":[{\"q\":\"question\",\"options\":[\"a\",\"b\",\"c\",\"d\"],\"answer\":0,\"why\":\"short reason\"}]}"+
-    "\nanswer is the index of the correct option from 0 to 3; spread correct answers across positions. Before fixing each answer, solve the question yourself and confirm that exactly one option is correct and the others are definitely wrong.";
+  var want=Object.keys(mix).map(function(t){return mix[t]+" "+t}).join(", ");
+  var prompt=base+examBrief(kind)+"Write a varied quiz in the style of "+(state.tutor.level==="school"?"school":"university")+" exams with these question types: "+want+". Order from easy to hard; at least half applied or analytical. "+
+    (state.lang==="en"?"Write everything in English.":"اكتب الأسئلة والإجابات والشرح بالعربية مع إبقاء المصطلحات العلمية بالإنجليزية بين قوسين.")+
+    "\nReturn JSON only, with no other text, in this shape:\n{\"questions\":["+
+    "{\"type\":\"mcq\",\"q\":\"question\",\"options\":[\"a\",\"b\",\"c\",\"d\"],\"answer\":0,\"why\":\"short reason\"},"+
+    "{\"type\":\"tf\",\"q\":\"a statement\",\"answer\":true,\"why\":\"short reason\"},"+
+    "{\"type\":\"fill\",\"q\":\"a sentence with ____ where one key term is missing\",\"answer\":\"the term\",\"why\":\"short reason\"},"+
+    "{\"type\":\"match\",\"q\":\"Match each term with its meaning\",\"pairs\":[[\"term\",\"meaning\"],[\"term\",\"meaning\"],[\"term\",\"meaning\"]],\"why\":\"short reason\"},"+
+    "{\"type\":\"order\",\"q\":\"Put these steps in the correct order\",\"items\":[\"step 1\",\"step 2\",\"step 3\",\"step 4\"],\"why\":\"short reason\"},"+
+    "{\"type\":\"short\",\"q\":\"a question answered in one or two sentences\",\"answer\":\"model answer\",\"keys\":[\"key idea\",\"key idea\"],\"why\":\"short reason\"}]}"+
+    "\nFor mcq, answer is the index of the correct option (0-3); spread correct answers across positions, with convincing wrong options. For order, list items in the correct order (they are shuffled for the student). For fill, the answer is one or two words. Before fixing each answer, solve the question yourself and confirm it is correct.";
   sample.json(prompt,{signal:tctl.signal,cache:false,modelTier:"complex"})
     .then(function(d){
-      var qs=(d&&Array.isArray(d.questions)?d.questions:[]).filter(function(q){return q&&typeof q.q==="string"&&Array.isArray(q.options)&&q.options.length>=2&&q.answer>=0&&q.answer<q.options.length});
-      if(!qs.length) throw {code:"invalid_json"};
-      startQuiz(qs);
+      var qs=(d&&Array.isArray(d.questions)?d.questions:[]).map(normQ).filter(Boolean);
+      if(qs.length<3) throw {code:"invalid_json"};
+      startQuiz(qs,kind);
     })
-    .catch(function(e){box.innerHTML=""; if(e&&e.code==="not_granted"){tutorOff(); return} if(!e||e.code!=="cancelled") tErr(errCopy(e))})
+    .catch(function(e){
+      box.innerHTML=""; if(e&&e.code==="not_granted"){tutorOff(); return}
+      if(e&&e.code==="cancelled") return;
+      if($("tNotes").value.trim().length>200&&basicQuiz(true)) return;   // the exact local generator, from the student's own file
+      tErr(errCopy(e));
+    })
     .then(function(){busy(false)});
 }
-function startQuiz(qs){
-  quizData=qs; quizData.graded=false; quizData.course=state.tutor.course; quizData.topic=state.tutor.topic;
+/* Accept only well-formed questions, whatever the model wrote. */
+function qs_(x,max){return typeof x==="string"?x.replace(/\s+/g," ").trim().slice(0,max||400):(typeof x==="number"?String(x):"")}
+function normQ(q){
+  if(!q||typeof q!=="object") return null;
+  var t=QTYPES.indexOf(q.type)>=0?q.type:(Array.isArray(q.options)?"mcq":""), o={t:t,q:qs_(q.q,600),why:qs_(q.why,600)};
+  if(!o.q) return null;
+  if(t==="mcq"){o.options=(Array.isArray(q.options)?q.options:[]).map(function(x){return qs_(x,300)}).filter(Boolean).slice(0,6); o.answer=+q.answer; return o.options.length>=2&&o.answer>=0&&o.answer<o.options.length?o:null}
+  if(t==="tf"){var a=q.answer; o.answer=a===true||a==="true"||a===1||/^(صح|صحيح|نعم|true|t)$/i.test(String(a)); if(!(a===true||a===false||/^(true|false|صح|صحيح|خطأ|خطا|نعم|لا|0|1)$/i.test(String(a)))) return null; return o}
+  if(t==="fill"){o.answer=qs_(q.answer,80); if(!o.answer) return null; if(!/_{2,}|…|\.\.\./.test(o.q)) o.q+=" ____"; return o}
+  if(t==="match"){o.pairs=(Array.isArray(q.pairs)?q.pairs:[]).map(function(p){return Array.isArray(p)?[qs_(p[0],160),qs_(p[1],240)]:null}).filter(function(p){return p&&p[0]&&p[1]}).slice(0,5); return o.pairs.length>=2?o:null}
+  if(t==="order"){o.items=(Array.isArray(q.items)?q.items:[]).map(function(x){return qs_(x,200)}).filter(Boolean).slice(0,6); return o.items.length>=3?o:null}
+  if(t==="short"){o.answer=qs_(q.answer,600); if(!o.answer) return null; o.keys=(Array.isArray(q.keys)?q.keys:[]).map(function(x){return qs_(x,60)}).filter(Boolean).slice(0,6); if(!o.keys.length) o.keys=keyWords(o.answer); return o}
+  return null;
+}
+function keyWords(s){var seen={}; return (s.match(/[\p{L}\p{N}]+/gu)||[]).map(normW).filter(function(w){if(w.length<4||STOP[w]||seen[w]) return false; seen[w]=1; return true}).slice(0,4)}
+function shuffled(n){var a=[]; for(var i=0;i<n;i++) a.push(i); for(var j=n-1;j>0;j--){var k=Math.floor(Math.random()*(j+1)), t=a[j]; a[j]=a[k]; a[k]=t} return a}
+function startQuiz(qs,kind){
+  qs.forEach(function(q){q.t=q.t||"mcq"; if(q.t==="match") q.mix=shuffled(q.pairs.length); if(q.t==="order"){var m=shuffled(q.items.length); if(m.every(function(v,i){return v===i})) m.reverse(); q.mix=m}});
+  quizData=qs; quizData.graded=false; quizData.course=state.tutor.course; quizData.topic=state.tutor.topic; quizData.kind=kind||"quick";
   quizData.timed=$("examMode").checked&&!!sample; quizData.secs=(+$("examMin").value||15)*60; quizData.end=Date.now()+quizData.secs*1000;
   renderQuiz(); $("quiz").scrollIntoView({behavior:"smooth",block:"start"});
   clearInterval(examTimer);
@@ -782,34 +822,72 @@ function startQuiz(qs){
     if(left<=0){clearInterval(examTimer); gradeQuiz(true)}
   },250);
 }
+function qBody(q,i){
+  var l=L();
+  if(q.t==="mcq") return q.options.map(function(o,k){return '<label class="opt"><input type="radio" name="q'+i+'" value="'+k+'"><span>'+esc(o)+'</span></label>'}).join("");
+  if(q.t==="tf") return '<div class="tfrow">'+[[1,l.qTrue],[0,l.qFalse]].map(function(x){return '<label class="opt"><input type="radio" name="q'+i+'" value="'+x[0]+'"><span>'+esc(x[1])+'</span></label>'}).join("")+'</div>';
+  if(q.t==="fill") return '<input type="text" class="qin" data-qi="'+i+'" autocomplete="off" aria-label="'+esc(l.qYour)+'" placeholder="'+esc(l.qYour)+'">';
+  if(q.t==="short") return '<textarea class="qin" data-qi="'+i+'" rows="3" aria-label="'+esc(l.qYour)+'" placeholder="'+esc(l.qShortP)+'"></textarea>';
+  if(q.t==="match") return q.pairs.map(function(p,j){
+    return '<div class="mrow"><span>'+esc(p[0])+'</span><select data-qi="'+i+'" data-mj="'+j+'" aria-label="'+esc(p[0])+'"><option value="">—</option>'+q.mix.map(function(r){return '<option value="'+r+'">'+esc(q.pairs[r][1])+'</option>'}).join("")+'</select></div>';
+  }).join("");
+  if(q.t==="order") return q.mix.map(function(r,j){
+    return '<div class="mrow"><select data-qi="'+i+'" data-oj="'+r+'" aria-label="'+esc(l.qPos+": "+q.items[r])+'"><option value="">#</option>'+q.items.map(function(x,n){return '<option value="'+n+'">'+(n+1)+'</option>'}).join("")+'</select><span>'+esc(q.items[r])+'</span></div>';
+  }).join("");
+  return "";
+}
 function renderQuiz(){
   if(!quizData||quizData.graded) return;
-  var l=L();
-  $("quiz").innerHTML='<div class="sheet" style="margin-top:16px"><h3>'+l.quizH+(quizData.course?' · '+esc(quizData.course):'')+'</h3>'+
+  var l=L(), kindLbl=quizData.kind&&quizData.kind!=="quick"?examLabel(quizData.kind):"";
+  $("quiz").innerHTML='<div class="sheet" style="margin-top:16px"><h3>'+esc(kindLbl||l.quizH)+(quizData.course?' · '+esc(quizData.course):'')+'</h3>'+
     (quizData.timed?'<div class="timerbar"><span class="num" id="examLeft">'+fmt(quizData.secs)+'</span><div class="progress"><i id="examBar" style="width:100%;background:var(--hl1)"></i></div></div>':'')+
     quizData.map(function(q,i){
-      return '<fieldset class="q"><legend>'+(i+1)+". "+esc(q.q)+'</legend>'+q.options.map(function(o,k){
-        return '<label class="opt"><input type="radio" name="q'+i+'" value="'+k+'"><span>'+esc(o)+'</span></label>';
-      }).join("")+'<p class="why" hidden></p></fieldset>';
+      return '<fieldset class="q" data-qt="'+q.t+'"><legend>'+(i+1)+". "+esc(q.q)+' <span class="qtag">'+esc(l.qType[q.t])+'</span></legend>'+qBody(q,i)+'<p class="why" hidden></p></fieldset>';
     }).join("")+'<button class="btn primary" type="button" id="gradeBtn" style="margin-top:10px">'+l.grade+'</button><p class="score" id="scoreOut"></p><p class="soft small" id="scoreNote"></p></div>';
+}
+/* compare typed answers kindly: no diacritics, alef forms, "al-", punctuation or case; one typo allowed in long words */
+function normAns(s){return String(s||"").split(/\s+/).map(normW).join(" ").replace(/[^\p{L}\p{N} ]/gu,"").replace(/\s+/g," ").trim()}
+function near(a,b){
+  if(a===b) return true; if(Math.min(a.length,b.length)<5||Math.abs(a.length-b.length)>1) return false;
+  var d=0, i=0, j=0; while(i<a.length&&j<b.length){if(a[i]===b[j]){i++; j++; continue} if(++d>1) return false; if(a.length>b.length) i++; else if(b.length>a.length) j++; else{i++; j++}}
+  return d+(a.length-i)+(b.length-j)<=1;
+}
+function checkQ(q,fs){
+  var l=L(), r={ok:false,you:"—",right:""};
+  if(q.t==="mcq"||q.t==="tf"){
+    var picked=fs.querySelector("input:checked"), v=picked?+picked.value:null, ans=q.t==="tf"?(q.answer?1:0):q.answer;
+    qa(".opt",fs).forEach(function(o){var x=+o.querySelector("input").value; if(x===ans) o.classList.add("right"); else if(v===x) o.classList.add("wrong"); o.querySelector("input").disabled=true});
+    r.ok=v===ans; r.you=v===null?"—":(q.t==="tf"?(v?l.qTrue:l.qFalse):q.options[v]); r.right=q.t==="tf"?(q.answer?l.qTrue:l.qFalse):q.options[q.answer];
+  }else if(q.t==="fill"||q.t==="short"){
+    var inp=fs.querySelector(".qin"), val=inp.value.trim(); inp.disabled=true; r.you=val||"—"; r.right=q.answer;
+    if(q.t==="fill") r.ok=!!val&&near(normAns(val),normAns(q.answer));
+    else{var have=normAns(val), hit=q.keys.filter(function(k){return k&&have.indexOf(normAns(k))>=0}).length; r.ok=!!val&&hit>=Math.max(1,Math.ceil(q.keys.length/2))}
+    inp.classList.add(r.ok?"right":"wrong");
+  }else if(q.t==="match"){
+    var good=0; qa("select",fs).forEach(function(sel){var ok=sel.value!==""&&+sel.value===+sel.dataset.mj; if(ok) good++; sel.classList.add(ok?"right":"wrong"); sel.disabled=true});
+    r.ok=good===q.pairs.length; r.you=good+"/"+q.pairs.length; r.right=q.pairs.map(function(p){return p[0]+" ← "+p[1]}).join(" · ");
+  }else if(q.t==="order"){
+    var good2=0; qa("select",fs).forEach(function(sel){var ok=sel.value!==""&&+sel.value===+sel.dataset.oj; if(ok) good2++; sel.classList.add(ok?"right":"wrong"); sel.disabled=true});
+    r.ok=good2===q.items.length; r.you=good2+"/"+q.items.length; r.right=q.items.map(function(x,n){return (n+1)+". "+x}).join(" · ");
+  }
+  return r;
 }
 function gradeQuiz(auto){
   if(!quizData||quizData.graded) return;
   var right=0, added=0, l=L();
   qa("#quiz .q").forEach(function(fs,i){
-    var q=quizData[i], picked=fs.querySelector("input:checked");
-    qa(".opt",fs).forEach(function(o,k){
-      if(k===q.answer) o.classList.add("right"); else if(picked&&+picked.value===k) o.classList.add("wrong");
-      o.querySelector("input").disabled=true;
-    });
-    if(picked&&+picked.value===q.answer) right++;
-    else{state.mistakes.unshift({id:Date.now()+i,q:q.q,you:picked?q.options[+picked.value]:"—",right:q.options[q.answer],why:q.why||"",course:quizData.course||"",at:Date.now()}); added++}
-    var w=fs.querySelector(".why"); w.textContent=q.why||""; w.hidden=!q.why;
+    var q=quizData[i], r=checkQ(q,fs);
+    fs.classList.add(r.ok?"ok":"bad");
+    if(r.ok) right++;
+    else{state.mistakes.unshift({id:Date.now()+i,q:q.q,you:r.you,right:r.right,why:q.why||"",course:quizData.course||"",at:Date.now()}); added++}
+    var w=fs.querySelector(".why"), show=(q.t==="mcq"||q.t==="tf")?q.why:(r.ok?"":l.qAnswer+" "+r.right)+(q.why?(r.ok?"":"\n")+q.why:"");
+    w.textContent=show||""; w.hidden=!show;
   });
   state.mistakes=state.mistakes.slice(0,200);
   $("gradeBtn").hidden=true; quizData.graded=true; clearInterval(examTimer);
   $("scoreOut").textContent=l.score(right,quizData.length);
-  $("scoreNote").textContent=(auto?l.timeUp+" ":"")+l.toMist(added);
+  var part=uniSys()&&uniSys().assess.filter(function(a){return a.k===quizData.kind})[0];
+  $("scoreNote").textContent=(auto?l.timeUp+" ":"")+l.toMist(added)+(part?" "+l.qWorth(Math.round(right/quizData.length*part.w*10)/10,part.w):"");
   state.scores.unshift({course:quizData.course||"",topic:quizData.topic||"",right:right,total:quizData.length,at:Date.now()});
   state.scores=state.scores.slice(0,50);
   if(right===quizData.length) state.cnt.perfect++;
@@ -956,24 +1034,35 @@ function basicSummary(){
   $("tutorOut").textContent=top.map(function(x,i){return (i+1)+". "+x.text}).join("\n\n")+"\n\n"+l.bTerms+": "+a.terms.slice(0,12).map(a.surface).join(state.lang==="en"?", ":"، ");
   $("ttsBtn").hidden=!tts;
 }
-function basicQuiz(){
-  var a=basicText(); if(!a) return;
+/* Exact, no-AI questions from the student's own file: choose the missing word, type it, true or false, and matching.
+   Every answer comes straight from a sentence of the file, so nothing is invented. */
+function basicQuiz(quiet){
+  var a=quiet?analyse($("tNotes").value.trim()):basicText(); if(!a||a.sents.length<6||a.terms.length<8){if(quiet) return false; return}
   var l=L(), pool=a.terms.slice(0,60), inPool={}; pool.forEach(function(k){inPool[k]=1});
-  var used={}, qs=[], ranked=a.sents.slice().sort(function(x,y){return y.score-x.score}).slice(0,60);
-  for(var i=0;i<ranked.length&&qs.length<8;i++){
-    var sn=ranked[i], best=null;
-    sn.toks.forEach(function(k){if(inPool[k]&&!used[k]&&(!best||a.w[k]>a.w[best])) best=k});
-    if(!best) continue;
+  var used={}, items=[], ranked=a.sents.slice().sort(function(x,y){return y.score-x.score}).slice(0,60);
+  ranked.forEach(function(sn){
+    if(items.length>=10) return;
+    var best=null; sn.toks.forEach(function(k){if(inPool[k]&&!used[k]&&(!best||a.w[k]>a.w[best])) best=k});
+    if(!best) return;
     var ans=null, text=sn.text.replace(/[\p{L}\p{N}]+/gu,function(w){if(ans===null&&normW(w)===best){ans=w; return "_____"} return w});
-    if(ans===null) continue; used[best]=1;
-    var others=pool.slice(0,24).filter(function(k){return k!==best&&sn.toks.indexOf(k)<0}).sort(function(){return Math.random()-0.5}).slice(0,3).map(a.surface);
-    if(others.length<3) continue;
-    var opts=others.concat([ans]).sort(function(){return Math.random()-0.5});
-    qs.push({q:l.bFill+text,options:opts,answer:opts.indexOf(ans),why:sn.text});
-  }
-  if(qs.length<3){tErr(l.bShort); return}
+    if(ans===null) return; used[best]=1; items.push({sn:sn,key:best,ans:ans,blank:text});
+  });
+  var qs=[], others=function(it,n){return pool.slice(0,24).filter(function(k){return k!==it.key&&it.sn.toks.indexOf(k)<0}).sort(function(){return Math.random()-0.5}).slice(0,n).map(a.surface)};
+  items.forEach(function(it,i){
+    var kind=["mcq","tf","fill","mcq","tf","fill","mcq","mcq"][i]||"mcq";
+    if(kind==="mcq"){var o=others(it,3); if(o.length<3) return; var opts=o.concat([it.ans]).sort(function(){return Math.random()-0.5}); qs.push({t:"mcq",q:l.bFill+it.blank,options:opts,answer:opts.indexOf(it.ans),why:it.sn.text})}
+    else if(kind==="fill") qs.push({t:"fill",q:l.bType+it.blank,answer:it.ans,why:it.sn.text});
+    else{
+      var swap=others(it,1)[0], truth=!swap||Math.random()<0.5;
+      qs.push({t:"tf",q:l.bTf+(truth?it.sn.text:it.blank.replace("_____",swap)),answer:truth,why:truth?"":l.bRight+" "+it.sn.text});
+    }
+  });
+  // one matching question: three terms and the sentences they complete
+  var m=items.slice(-3);
+  if(m.length===3) qs.push({t:"match",q:l.bMatch,pairs:m.map(function(it){return [it.ans,it.blank.length>110?it.blank.slice(0,110)+"…":it.blank]}),why:""});
+  if(qs.length<3){if(quiet) return false; tErr(l.bShort); return}
   $("tutorPanel").hidden=true; state.tutor=Object.assign(state.tutor||{},{course:l.bFile,topic:l.bAuto});
-  startQuiz(qs);
+  startQuiz(qs,examKind()); return true;
 }
 
 $("tutor").addEventListener("click",function(e){
@@ -996,7 +1085,7 @@ $("tAsk").addEventListener("keydown",function(e){if(e.key==="Enter") askMore()})
 $("tStop").onclick=function(){if(tctl) tctl.abort(); stopTts()};
 function setLevel(v){qa("[data-level]").forEach(function(b){b.setAttribute("aria-pressed",String(b.dataset.level===v))})}
 function fillTutor(){
-  var t=state.tutor||{};
+  var t=state.tutor||{}; renderExamTypes();
   $("tMajor").value=t.major||""; $("tCourse").value=t.course||""; $("tTopic").value=t.topic||""; $("tSchool").value=t.school||""; setLevel(t.level==="school"?"school":"uni"); renderHistory();
 }
 function tutorOff(){
@@ -1484,6 +1573,124 @@ function busyHtml(){
   if(!uniBusyMsg) return "";
   return '<div class="banner" style="margin-bottom:14px"><p role="status">'+esc(uniBusyMsg)+'</p><button class="btn sm ghost" type="button" data-u="stop">'+esc(L().stop)+'</button></div>';
 }
+/* ================= The student's university system: grades, exam weights, attendance =================
+   Three layers, most trusted first:
+   1. "ver"  the university's official regulations, collected from its website (data/systems/*.json)
+   2. "me"/"ai" the system the student entered, or found on the university's own website with Claude's web search
+   3. "tpl"  the scale most common in the university's country, applied automatically and labelled as approximate */
+var SYS_TPL={
+  us4:{kind:"letters",grades:[["A","A",4],["A-","A-",3.7],["B+","B+",3.3],["B","B",3],["B-","B-",2.7],["C+","C+",2.3],["C","C",2],["C-","C-",1.7],["D+","D+",1.3],["D","D",1],["F","F",0]],
+    passCourse:60,passGpa:2,standing:[[3.5,"ممتاز","Excellent"],[3,"جيد جداً","Very good"],[2.5,"جيد","Good"],[2,"مقبول","Satisfactory"],[0,"ضعيف","Weak"]],
+    assess:[{k:"mid",w:30},{k:"work",w:20},{k:"final",w:50}]},
+  sa5:{kind:"letters",grades:[["A+","أ+",5],["A","أ",4.75],["B+","ب+",4.5],["B","ب",4],["C+","ج+",3.5],["C","ج",3],["D+","د+",2.5],["D","د",2],["F","هـ",1]],
+    passCourse:60,passGpa:2,standing:[[4.5,"ممتاز","Excellent"],[3.75,"جيد جداً","Very good"],[2.75,"جيد","Good"],[2,"مقبول","Pass"],[0,"ضعيف","Weak"]],
+    assess:[{k:"first",w:20},{k:"second",w:20},{k:"work",w:20},{k:"final",w:40}]},
+  n20:{kind:"numeric",max:20,pass:10,higher:true,standing:[[16,"ممتاز","Très bien"],[14,"جيد جداً","Bien"],[12,"جيد","Assez bien"],[10,"مقبول","Passable"],[0,"راسب","Ajourné"]],
+    assess:[{k:"work",w:40},{k:"final",w:60}]},
+  de:{kind:"numeric",max:5,min:1,pass:4,higher:false,standing:[[1.5,"ممتاز","sehr gut"],[2.5,"جيد جداً","gut"],[3.5,"جيد","befriedigend"],[4,"مقبول","ausreichend"],[5,"راسب","nicht ausreichend"]],
+    assess:[{k:"final",w:100}]},
+  uk:{kind:"numeric",max:100,pass:40,higher:true,standing:[[70,"مرتبة أولى","First"],[60,"ثانية عليا","Upper second (2:1)"],[50,"ثانية دنيا","Lower second (2:2)"],[40,"ثالثة","Third"],[0,"راسب","Fail"]],
+    assess:[{k:"work",w:30},{k:"final",w:70}]},
+  pct:{kind:"numeric",max:100,pass:50,higher:true,standing:[[85,"ممتاز","Excellent"],[75,"جيد جداً","Very good"],[65,"جيد","Good"],[50,"مقبول","Pass"],[0,"راسب","Fail"]],
+    assess:[{k:"mid",w:30},{k:"work",w:20},{k:"final",w:50}]}
+};
+var SYS_CC={SA:"sa5",MA:"n20",DZ:"n20",TN:"n20",FR:"n20",BE:"n20",LU:"n20",SN:"n20",CI:"n20",CM:"n20",ML:"n20",MR:"n20",
+  DE:"de",AT:"de",GB:"uk",IE:"uk",US:"us4",CA:"us4",JO:"us4",EG:"us4",PS:"us4",LB:"us4",IQ:"us4",SY:"us4",YE:"us4",SD:"us4",LY:"us4",
+  KW:"us4",AE:"us4",QA:"us4",BH:"us4",OM:"us4",TR:"us4",MY:"us4",PK:"us4",NG:"us4"};
+var ASSESS_KEYS=["first","second","mid","work","project","lab","final"];
+function uniSys(){
+  var u=state.uni||{}, c=u.dom&&typeof catFor==="function"?catFor(u.dom):null;
+  if(c&&c.sys) return Object.assign({kind:"letters",tag:"ver"},c.sys);
+  if(!u.dom&&!u.cc) return null;
+  var name={ar:(state.profile&&state.profile.uniName)||u.uname||"",en:u.uname||(state.profile&&state.profile.uniName)||""};
+  if(u.sys&&typeof u.sys==="object") return Object.assign({name:name},u.sys);
+  var t=SYS_TPL[SYS_CC[u.cc]||"pct"];
+  return Object.assign({tag:"tpl",tpl:SYS_CC[u.cc]||"pct",name:name},JSON.parse(JSON.stringify(t)));
+}
+function sysTagHtml(s){var l=L(); return '<span class="vtag'+(s.tag==="ver"?"":s.tag==="ai"?" ai":s.tag==="me"?" me":" tpl")+'">'+(s.tag==="ver"?"✓ ":"")+esc(l.sysTag[s.tag])+'</span>'}
+function sysName(s){return loc(s.name)||L().sysYourUni}
+function examKinds(){var s=uniSys(), ks=["quick"]; (s?s.assess:[{k:"first"},{k:"second"},{k:"final"}]).forEach(function(a){if(["first","second","mid","final"].indexOf(a.k)>=0&&ks.indexOf(a.k)<0) ks.push(a.k)}); return ks}
+function examLabel(k){var l=L(), s=uniSys(), p=s&&s.assess.filter(function(a){return a.k===k})[0]; return l.examKinds[k]+(p?" ("+p.w+"%)":"")}
+function renderExamTypes(){
+  var sel=$("examType"); if(!sel) return; var v=sel.value||"quick", l=L(), s=uniSys(), ks=examKinds();
+  if(ks.indexOf(v)<0) v="quick";
+  sel.innerHTML=ks.map(function(k){return '<option value="'+k+'"'+(k===v?" selected":"")+'>'+esc(examLabel(k))+'</option>'}).join("");
+  $("examTypeNote").textContent=s?l.examSysNote(sysName(s)):"";
+}
+/* standing and pass/fail for an average, in letters (points) or numeric scales */
+function standingOf(v,S){var hi=S.kind!=="numeric"||S.higher!==false; var st=S.standing.filter(function(x){return hi?v>=x[0]:v<=x[0]})[0]||S.standing[S.standing.length-1]; return state.lang==="en"?st[2]:st[1]}
+function standingTxt(v,S){
+  var l=L(), below=S.kind==="numeric"?(S.higher===false?v>S.pass:v<S.pass):v<S.passGpa;
+  return l.gpaStanding(standingOf(v,S))+(below?" "+l.gpaBelow(S.kind==="numeric"?S.pass:S.passGpa):"");
+}
+var sysEditOpen=false, sysDraft=null;
+function sysCard(){
+  var s=uniSys(), l=L(), u=uniState(); if(!s) return "";
+  var parts=s.assess.map(function(a){return esc(l.assessK[a.k]||a.k)+" <b>"+a.w+"%</b>"+(a.weeks?' <span class="soft small">('+esc(l.weekN(a.weeks))+')</span>':"")}).join(" · ");
+  var scale=s.kind==="numeric"?l.sysNumeric(s.min||0,s.max,s.pass,s.higher!==false):l.sysLetters(s.grades.map(function(g){return (state.lang!=="en"&&g[1]!==g[0]?g[1]:g[0])+" "+g[2]}).join("، "));
+  var lpc=s.lecturesPerCredit||16, now=Object.keys(u.st).filter(function(id){return u.st[id]==="n"}), abs=u.abs||{};
+  var rows=s.absenceMax&&uniPlanNow?now.filter(function(id){return uniPlanNow.courses[id]}).map(function(id){
+    var cr=crOf(uniPlanNow,id)||3, max=Math.floor(cr*lpc*s.absenceMax/100), n=abs[id]||0, st=n>max?2:n>=max*0.7?1:0;
+    return '<li><span>'+esc(courseName(uniPlanNow,id))+'</span><span class="absc"><button class="iconbtn sm" type="button" data-u="abs" data-c="'+esc(id)+'" data-v="-1" aria-label="−">−</button><b class="chip st'+st+'">'+esc(l.absOf(n,max))+'</b><button class="iconbtn sm" type="button" data-u="abs" data-c="'+esc(id)+'" data-v="1" aria-label="+">+</button></span></li>';
+  }).join(""):"";
+  return '<div class="sheet tape" style="margin-top:16px" id="sysCard"><div class="row c" style="justify-content:space-between;gap:8px"><h3 style="margin:0">'+esc(l.sysH(sysName(s)))+'</h3>'+sysTagHtml(s)+'</div>'+
+    (s.tag==="tpl"?'<p class="soft small" style="margin:6px 0 0">'+esc(l.sysTplNote)+'</p>':"")+
+    '<p style="margin:8px 0 0">'+esc(scale)+'</p>'+
+    '<p style="margin:6px 0 0">'+esc(l.sysMarks)+' '+parts+'</p>'+
+    (s.assessAlt?'<p class="soft small" style="margin:4px 0 0">'+esc(l.sysAlt(s.assessAlt.mid,s.assessAlt.weeks,s.assessAlt.work))+'</p>':"")+
+    (s.kind!=="numeric"?'<p style="margin:6px 0 0">'+esc(l.sysPass(s.passCourse,s.passGpa))+'</p>':"")+
+    (s.absenceMax?'<p style="margin:8px 0 0"><b>'+esc(l.sysAbs(s.absenceMax))+'</b></p>'+(rows?'<ul class="nextlist absl">'+rows+'</ul>':'<p class="soft small" style="margin:4px 0 0">'+esc(l.sysAbsNone)+'</p>'):'<p class="soft small" style="margin:8px 0 0">'+esc(l.sysAbsUnknown)+'</p>')+
+    (s.sources&&s.sources.length?'<p class="srcline">'+esc(s.tag==="ver"?l.uniSourceOff:l.uniSources)+' '+s.sources.map(function(x){return link(x.url,loc(x.title)||x.url)}).join(" · ")+'</p>':"")+
+    (s.tag!=="ver"?'<div class="actions" style="margin-top:10px"><button class="btn sm" type="button" data-u="sysedit">'+esc(l.sysEdit)+'</button>'+(sample&&sample.search&&state.uni.dom?'<button class="btn sm ghost" type="button" data-u="sysai">'+esc(l.sysAiFind)+'</button>':"")+(s.tag!=="tpl"?'<button class="link" type="button" data-u="sysreset">'+esc(l.sysReset)+'</button>':"")+'</div>'+(sysEditOpen?sysFormHtml(s):""):"")+
+    '</div>';
+}
+function sysFormHtml(s){
+  var l=L(), d=sysDraft||(sysDraft=JSON.parse(JSON.stringify(s)));
+  var tplSel='<select id="sysTpl" aria-label="'+esc(l.sysTplL)+'"><option value="">—</option>'+Object.keys(SYS_TPL).map(function(k){return '<option value="'+k+'"'+(d.tpl===k?" selected":"")+'>'+esc(l.sysTpls[k])+'</option>'}).join("")+'</select>';
+  var grades=d.kind==="numeric"?'<div class="row"><div class="field"><label for="sysMax">'+esc(l.sysMaxL)+'</label><input type="number" id="sysMax" value="'+esc(d.max)+'"></div><div class="field"><label for="sysPassN">'+esc(l.sysPassNL)+'</label><input type="number" id="sysPassN" step="0.1" value="'+esc(d.pass)+'"></div></div>':
+    '<div style="margin-top:8px"><label for="sysGrades">'+esc(l.sysGradesL)+'</label><textarea id="sysGrades" dir="ltr">'+esc(d.grades.map(function(g){return g[0]+" = "+g[2]}).join("\n"))+'</textarea></div>'+
+    '<div class="row"><div class="field"><label for="sysPassC">'+esc(l.sysPassCL)+'</label><input type="number" id="sysPassC" value="'+esc(d.passCourse)+'"></div><div class="field"><label for="sysPassG">'+esc(l.sysPassGL)+'</label><input type="number" id="sysPassG" step="0.01" value="'+esc(d.passGpa)+'"></div></div>';
+  var sum=d.assess.reduce(function(a,p){return a+(+p.w||0)},0);
+  return '<div class="sheet sysform" style="margin-top:12px"><div class="field"><label for="sysTpl">'+esc(l.sysTplL)+'</label>'+tplSel+'</div>'+grades+
+    '<h4 style="margin:12px 0 0">'+esc(l.sysMarks)+' <span class="soft small">('+esc(l.sysSum(sum))+')</span></h4>'+
+    d.assess.map(function(p,i){return '<div class="prow"><select data-sysk="'+i+'" aria-label="'+esc(l.sysPartL)+'">'+ASSESS_KEYS.map(function(k){return '<option value="'+k+'"'+(k===p.k?" selected":"")+'>'+esc(l.assessK[k])+'</option>'}).join("")+'</select><input type="number" min="0" max="100" data-sysw="'+i+'" value="'+esc(p.w)+'" aria-label="%"><button class="x" type="button" data-u="sysdel" data-i="'+i+'" aria-label="×">×</button></div>'}).join("")+
+    '<button class="link" type="button" data-u="sysadd">'+esc(l.sysAddPart)+'</button>'+
+    '<div class="row"><div class="field"><label for="sysAbs">'+esc(l.sysAbsL)+'</label><input type="number" id="sysAbs" min="0" max="100" value="'+esc(d.absenceMax||"")+'"></div></div>'+
+    '<div class="actions" style="margin-top:10px"><button class="btn sm primary" type="button" data-u="syssave">'+esc(l.save)+'</button><button class="btn sm ghost" type="button" data-u="syscancel">'+esc(l.cancel)+'</button></div></div>';
+}
+function sysFromForm(){
+  var d=sysDraft, l=L(); if(!d) return null;
+  if(d.kind==="numeric"){d.max=+$("sysMax").value||d.max; d.pass=+$("sysPassN").value||d.pass}
+  else{
+    var g=$("sysGrades").value.split(/\n+/).map(function(line){var m=line.match(/^\s*([^=:\s]+)\s*[=:\s]\s*([0-9.]+)\s*$/); return m?[m[1].slice(0,6),m[1].slice(0,6),+m[2]]:null}).filter(Boolean);
+    if(g.length<2){toast(l.sysBadGrades); return null}
+    d.grades=g.sort(function(a,b){return b[2]-a[2]}); d.passCourse=+$("sysPassC").value||d.passCourse; d.passGpa=+$("sysPassG").value||d.passGpa;
+  }
+  d.assess=d.assess.filter(function(p){return +p.w>0});
+  var sum=d.assess.reduce(function(a,p){return a+(+p.w||0)},0);
+  if(sum!==100){toast(l.sysSum(sum)); return null}
+  var ab=+$("sysAbs").value; d.absenceMax=ab>0&&ab<100?ab:null;
+  delete d.name; d.tag="me"; return d;
+}
+/* Claude (with the student's key): read the grading and exam regulations on the university's own website */
+function sysAiFind(){
+  var u=state.uni, l=L(); if(!(sample&&sample.search)) return;
+  uniBusy(l.sysAiSearching);
+  var prompt="Find the official undergraduate grading system of "+(u.uname||u.dom)+" on its official website ("+u.dom+"): the letter grades with their grade points (or the numeric scale), the pass mark for a course, the minimum cumulative GPA, how a course grade is split between exams and coursework, and the maximum allowed absence. Use only what the official site states.\n"+
+    "Reply with one short sentence, then a JSON code block exactly like:\n```json\n{\"kind\":\"letters\",\"grades\":[[\"A\",4]],\"passCourse\":50,\"passGpa\":2,\"assess\":[{\"k\":\"first\",\"w\":20}],\"absenceMax\":15}\n```\nk is one of first, second, mid, work, project, lab, final, and the weights add up to 100. Use null for anything the site does not state. If you find nothing official, return {}.";
+  sample.search(prompt,{domains:[u.dom],effort:"medium",maxUses:6,signal:uniCtl.signal}).then(function(r){
+    var j=parseJsonBlock(r.text)||{}, base=uniSys(), d=JSON.parse(JSON.stringify(base));
+    var g=Array.isArray(j.grades)?j.grades.map(function(x){return Array.isArray(x)&&x[0]&&isFinite(+x[1])?[String(x[0]).slice(0,6),String(x[0]).slice(0,6),+x[1]]:null}).filter(Boolean):[];
+    var as=Array.isArray(j.assess)?j.assess.filter(function(a){return a&&ASSESS_KEYS.indexOf(a.k)>=0&&+a.w>0}).map(function(a){return {k:a.k,w:+a.w}}):[];
+    uniBusyMsg="";
+    if(g.length<2&&!as.length){toast(l.sysAiNone); return renderUni()}
+    if(g.length>=2){d.kind="letters"; d.grades=g; delete d.max}
+    if(as.length&&as.reduce(function(a,p){return a+p.w},0)===100) d.assess=as;
+    if(+j.passCourse>0) d.passCourse=+j.passCourse; if(+j.passGpa>0) d.passGpa=+j.passGpa; if(+j.absenceMax>0&&+j.absenceMax<100) d.absenceMax=+j.absenceMax;
+    delete d.name; d.tag="ai"; d.sources=(r.sources||[]).slice(0,4).map(function(s){return {title:{en:s.title,ar:s.title},url:s.url}});
+    u.sys=d; save(); renderUni(); renderExamTypes();
+  }).catch(uniFail);
+}
 function isUniStudent(){var p=state.profile||{}; return p.stage===2||(p.stage==null&&!!state.onboarded&&(state.tutor||{}).level!=="school")}
 function renderUni(){
   var box=$("uniBody"), u=uniState(), l=L();
@@ -1511,6 +1718,7 @@ function uniHeader(withMajor){
     '<div class="actions">'+(withMajor?'<button class="btn sm ghost" type="button" data-u="chmajor">'+esc(l.uniChangeMajor)+'</button>':'')+'<button class="btn sm ghost" type="button" data-u="chuni">'+esc(l.uniChangeUni)+'</button></div></div>';
 }
 function renderMajorPick(){
+  uniPlanNow=null;   // no plan chosen yet: the absence list must not show another plan's courses
   var u=state.uni, l=L(), c=catFor(u.dom), box=$("uniBody");
   if(c){
     box.innerHTML=busyHtml()+'<div class="sheet tape mint">'+uniHeader(false)+'<p class="soft small" style="margin:6px 0 0">'+esc(l.uniLoading)+'</p></div>';
@@ -1527,7 +1735,7 @@ function renderMajorPick(){
           return '<li><button type="button" data-u="prog" data-p="'+esc(p.id)+'"><span><span class="rtl">'+esc(loc(p))+'</span><span class="sub rtl">'+esc(loc(f))+' · '+esc(l.uniHours(p.hours))+(p.degree==="diploma"?" · "+esc(l.uniDiploma):"")+'</span></span><span class="soft small">'+(p.groups?esc(l.uniNCourses(p.groups.reduce(function(a,g){return a+g.c.length},0))):"")+'</span></button></li>';
         }).join(""):'<li class="empty">'+esc(l.uniNoMatch)+'</li>')+'</ul>'+
         '<p class="soft small" style="margin:10px 0 0">'+esc(l.uniNotListed)+' <button class="link" type="button" data-u="manual">'+esc(l.uniManual)+'</button></p>'+
-        (uniManualOpen?manualHtml():"")+mineHtml()+'</div>';
+        (uniManualOpen?manualHtml():"")+mineHtml()+'</div>'+sysCard();
     });
   }
   var ai=state.uniAi[u.dom];
@@ -1543,7 +1751,7 @@ function renderMajorPick(){
     (ai&&ai.programs.length?'<h3 style="margin:18px 0 0">'+esc(l.uniMajorQ)+' <span class="vtag ai">'+esc(l.uniAiTag)+'</span></h3><ul class="pick">'+ai.programs.map(function(p,i){
       return '<li><button type="button" data-u="aiprog" data-i="'+i+'"><span><span class="rtl">'+esc(loc(p))+'</span><span class="sub rtl">'+esc(p.faculty||"")+'</span></span>'+(state.uniPlans[u.dom+"|ai:"+i]?'<span class="vtag ai">✓</span>':'')+'</button></li>';
     }).join("")+'</ul>'+sourcesHtml(ai.sources):"")+
-    mineHtml()+'</div>';
+    mineHtml()+'</div>'+sysCard();
 }
 function mineHtml(){
   var u=state.uni, l=L(), mine=Object.keys(state.uniPlans).filter(function(k){return k.indexOf(u.dom+"|me:")===0});
@@ -1692,7 +1900,7 @@ function renderTracker(){
       '<div class="row c" style="margin-top:18px;gap:10px;flex-wrap:wrap"><div class="seg" role="group" style="max-width:320px">'+
         ['all','left','now','done'].map(function(f){return '<button type="button" data-u="show" data-f="'+f+'" aria-pressed="'+(uniShow===f)+'">'+esc(l.uniShow[f])+'</button>'}).join("")+'</div>'+
         '<div class="field" style="flex:1 1 220px"><input type="search" id="crsSearch" autocomplete="off" placeholder="'+esc(l.searchCourse)+'" aria-label="'+esc(l.searchCourse)+'" value="'+esc(uniQ)+'"></div></div>'+
-      groupsHtml(plan)+
+      sysCard()+groupsHtml(plan)+
       '<p class="soft small" style="margin-top:16px"><button class="link" type="button" data-u="reset">'+esc(l.uniReset)+'</button></p>';
     box.innerHTML=html;
   });
@@ -1793,6 +2001,14 @@ $("uniBody").addEventListener("click",function(e){
   else if(a==="show"){uniShow=b.dataset.f; renderUni()}
   else if(a==="reset"){if(confirm(l.uniResetAsk)){u.st={}; save(); renderUni()}}
   else if(a==="st"){var id=b.dataset.c, v=b.dataset.v; if(v) u.st[id]=v; else delete u.st[id]; save(); renderUni()}
+  else if(a==="sysedit"){sysEditOpen=!sysEditOpen; sysDraft=null; renderUni()}
+  else if(a==="syscancel"){sysEditOpen=false; sysDraft=null; renderUni()}
+  else if(a==="sysadd"){sysDraft.assess.push({k:"work",w:0}); renderUni()}
+  else if(a==="sysdel"){sysDraft.assess.splice(+b.dataset.i,1); renderUni()}
+  else if(a==="syssave"){var nd=sysFromForm(); if(nd){u.sys=nd; sysEditOpen=false; sysDraft=null; save(); renderUni(); renderExamTypes(); toast(l.sysSaved)}}
+  else if(a==="sysreset"){delete u.sys; save(); renderUni(); renderExamTypes()}
+  else if(a==="sysai") sysAiFind();
+  else if(a==="abs"){u.abs=u.abs||{}; var ac=b.dataset.c; u.abs[ac]=Math.max(0,(u.abs[ac]||0)+(+b.dataset.v)); save(); renderUni()}
   else if(a==="toplan"){
     var plan=uniPlanNow, n=0; if(!plan) return;
     Object.keys(u.st).filter(function(id){return u.st[id]==="n"&&plan.courses[id]}).forEach(function(id){
@@ -1806,6 +2022,7 @@ $("uniBody").addEventListener("click",function(e){
 });
 $("uniBody").addEventListener("input",function(e){
   var id=e.target.id;
+  if(e.target.dataset.sysw&&sysDraft){sysDraft.assess[+e.target.dataset.sysw].w=+e.target.value||0; return}
   if(id==="upName") uniDraft.name=e.target.value;
   else if(id==="upText") uniDraft.text=e.target.value;
   else if(id==="majSearch"||id==="crsSearch"){
@@ -1818,6 +2035,8 @@ $("uniBody").addEventListener("input",function(e){
 });
 $("uniBody").addEventListener("change",function(e){
   var id=e.target.id, u=uniState();
+  if(id==="sysTpl"&&e.target.value){var t=JSON.parse(JSON.stringify(SYS_TPL[e.target.value])); sysDraft=Object.assign(t,{tpl:e.target.value,absenceMax:sysDraft&&sysDraft.absenceMax||null}); renderUni(); return}
+  if(e.target.dataset.sysk&&sysDraft){sysDraft.assess[+e.target.dataset.sysk].k=e.target.value; return}
   if(id==="uniPerSem"){u.perSem=+e.target.value||15; save(); renderUni()}
   else if(id==="upFile"){
     var f=e.target.files&&e.target.files[0]; e.target.value=""; if(!f) return;
@@ -2002,7 +2221,7 @@ function onbUniHtml(){
   var l=L(), o=l.onb, c=O.uni&&catFor(O.uni.dom);
   var h='<h2>'+esc(l.onbUniH)+'</h2><div style="margin-top:10px"><label for="oCountry">'+esc(o.countryL)+'</label><select id="oCountry">'+COUNTRIES.map(function(x){return '<option value="'+x[0]+'"'+(x[0]===O.country?" selected":"")+'>'+esc(cName(x))+'</option>'}).join("")+'</select></div>';
   h+='<div class="onbf"><span class="lab" id="oUniLab">'+esc(l.onbUniL)+'</span>';
-  if(O.uni) h+=onbChosen(c?loc(c.name):O.uni.name,O.uni.dom,!!c,"chuni");
+  if(O.uni) h+=onbChosen(c?loc(c.name):O.uni.name,O.uni.dom,!!c,"chuni")+'<p class="soft small" style="margin:6px 0 0">'+esc(c&&c.sys?l.onbSysVer:l.onbSysTpl)+'</p>';
   else if(O.uniOther) h+='<input type="text" id="oUniName" maxlength="120" autocomplete="organization" aria-labelledby="oUniLab" placeholder="'+esc(l.onbUniName)+'" value="'+esc(O.uniName)+'"><button class="link" type="button" data-ou="unilist">'+esc(l.onbUniList)+'</button>';
   else h+='<input type="search" id="oUniQ" autocomplete="off" aria-labelledby="oUniLab" aria-controls="oUniList" placeholder="'+esc(l.onbUniP)+'" value="'+esc(O.uq)+'"><ul class="pick onbpick" id="oUniList" aria-labelledby="oUniLab"><li class="empty">'+esc(l.onbLoading)+'</li></ul><button class="link" type="button" data-ou="other">'+esc(l.onbUniOther)+'</button>';
   h+='</div>';
@@ -3012,32 +3231,60 @@ $("wipeYes").onclick=function(){
 
 /* ================= GRADES ================= */
 var LETTERS=[["A",4],["A-",3.7],["B+",3.3],["B",3],["B-",2.7],["C+",2.3],["C",2],["C-",1.7],["D+",1.3],["D",1],["F",0]];
+function renderGradeSys(){
+  var s=uniSys(), l=L(), box=$("gSys"); if(!box) return;
+  if(!s){box.innerHTML=""; return}
+  var g=state.grade.parts||{};
+  box.innerHTML='<p class="soft small" style="margin:6px 0 0">'+esc(l.gSysLede(sysName(s)))+'</p><div class="row" style="margin-top:8px">'+
+    s.assess.filter(function(a){return a.k!=="final"}).map(function(a){return '<div class="field"><label for="gp_'+a.k+'">'+esc(l.assessK[a.k])+' / '+a.w+'</label><input type="number" id="gp_'+a.k+'" data-gp="'+a.k+'" min="0" max="'+a.w+'" step="0.5" inputmode="decimal" value="'+esc(g[a.k]==null?"":g[a.k])+'"></div>'}).join("")+'</div>';
+}
 function renderGrade(){
-  var l=L(), g=state.grade, out=$("gOut");
+  var l=L(), g=state.grade, out=$("gOut"), s=uniSys();
+  renderGradeSys();
+  if(s){
+    var parts=g.parts||{}, sum=0, any=false;
+    s.assess.forEach(function(a){if(a.k!=="final"&&parts[a.k]!==""&&parts[a.k]!=null){sum+=Math.min(a.w,Math.max(0,+parts[a.k]||0)); any=true}});
+    if(any){g.now=String(Math.round(sum*10)/10)}
+    var fin=s.assess.filter(function(a){return a.k==="final"})[0]; if(fin&&!g.finSet) g.fin=String(fin.w);   // the university's final-exam weight, until the student types their own
+  }
   if($("gNow").value!==String(g.now)) $("gNow").value=g.now;
   if($("gFinal").value!==String(g.fin)) $("gFinal").value=g.fin;
   var now=parseFloat(g.now), fin=parseFloat(g.fin);
   if(isNaN(now)||isNaN(fin)||fin<=0||now<0){out.innerHTML=""; return}
-  out.innerHTML=[50,60,70,80,90].map(function(t){
+  var passPct=s?(s.kind==='numeric'?(s.higher===false?null:Math.round(s.pass/s.max*100)):s.passCourse):null, targets=[50,60,70,80,90];
+  if(passPct&&targets.indexOf(passPct)<0) targets.push(passPct); targets.sort(function(a,b){return a-b});
+  out.innerHTML=targets.map(function(t){
     var nd=Math.round((t-now)*10)/10, st=nd<=0?0:nd>fin?2:1;
     var txt=nd<=0?l.gHave:nd>fin?l.gNo:l.gNeed(nd,fin,Math.round(nd/fin*100));
-    return '<li><strong>'+l.gFor(t)+'</strong><span class="chip st'+st+'">'+txt+'</span></li>';
+    return '<li><strong>'+(passPct&&t===passPct?l.gPass(t):l.gFor(t))+'</strong><span class="chip st'+st+'">'+txt+'</span></li>';
   }).join("");
 }
-["gNow","gFinal"].forEach(function(id){$(id).addEventListener("input",function(){state.grade={now:$("gNow").value,fin:$("gFinal").value}; save(); renderGrade()})});
+["gNow","gFinal"].forEach(function(id){$(id).addEventListener("input",function(){state.grade.now=$("gNow").value; state.grade.fin=$("gFinal").value; if(id==="gNow") state.grade.parts={}; else state.grade.finSet=true; save(); renderGrade()})});
+$("gSys").addEventListener("input",function(e){var k=e.target.dataset.gp; if(!k) return; state.grade.parts=state.grade.parts||{}; state.grade.parts[k]=e.target.value; save(); renderGrade(); var el=$("gp_"+k); if(el){el.focus(); var v=el.value; el.value=""; el.value=v}});
 function renderGpa(full){
-  var l=L(), G=state.gpa;
+  var l=L(), G=state.gpa, S=uniSys(), num=!!S&&S.kind==="numeric", scale=S&&!num?S.grades:LETTERS.map(function(x){return [x[0],x[0],x[1]]});
+  var top=num?S.max:Math.max.apply(null,scale.map(function(x){return x[2]}));
+  $("gpaSys").textContent=S?l.gpaSysNote(sysName(S)):"";
   if(!G.rows.length){state.subjects.filter(function(s){return s.name.trim()}).forEach(function(s){G.rows.push({name:s.name,cr:3,g:"B"})}); if(!G.rows.length) G.rows.push({name:"",cr:3,g:"B"})}
   if(full!==false) $("gpaRows").innerHTML=G.rows.map(function(r,i){
-    return '<div class="gpa-row"><input type="text" data-gi="'+i+'" data-gf="name" value="'+esc(r.name)+'" placeholder="'+esc(l.gpaName)+'" aria-label="'+esc(l.gpaName)+'"><input type="number" min="0" max="12" data-gi="'+i+'" data-gf="cr" value="'+esc(r.cr)+'" aria-label="'+esc(l.gpaCr)+'"><select data-gi="'+i+'" data-gf="g" aria-label="'+esc(l.aGrade)+'">'+LETTERS.map(function(x){return '<option value="'+x[0]+'"'+(x[0]===r.g?" selected":"")+'>'+x[0]+' · '+x[1].toFixed(1)+'</option>'}).join("")+'</select><button class="x" type="button" data-gx="'+i+'" aria-label="×">×</button></div>';
+    var grade=num?'<input type="number" step="0.1" min="'+(S.min||0)+'" max="'+S.max+'" data-gi="'+i+'" data-gf="m" value="'+esc(r.m==null?"":r.m)+'" aria-label="'+esc(l.aGrade)+'" placeholder="/'+S.max+'">':
+      '<select data-gi="'+i+'" data-gf="g" aria-label="'+esc(l.aGrade)+'">'+scale.map(function(x){return '<option value="'+x[0]+'"'+(x[0]===r.g?" selected":"")+'>'+(state.lang!=="en"&&x[1]!==x[0]?x[1]+' ('+x[0]+')':x[0])+' · '+x[2].toFixed(2)+'</option>'}).join("")+'</select>';
+    return '<div class="gpa-row"><input type="text" data-gi="'+i+'" data-gf="name" value="'+esc(r.name)+'" placeholder="'+esc(l.gpaName)+'" aria-label="'+esc(l.gpaName)+'"><input type="number" min="0" max="12" data-gi="'+i+'" data-gf="cr" value="'+esc(r.cr)+'" aria-label="'+esc(l.gpaCr)+'">'+grade+'<button class="x" type="button" data-gx="'+i+'" aria-label="×">×</button></div>';
   }).join("");
-  if(full!==false){$("gpaPrev").value=G.prev; $("gpaPrevH").value=G.prevH; $("gpaTarget").value=G.target}
-  var pts=0, hrs=0; G.rows.forEach(function(r){var c=+r.cr||0, p=(LETTERS.filter(function(x){return x[0]===r.g})[0]||[0,0])[1]; pts+=c*p; hrs+=c});
+  if(full!==false){$("gpaPrev").value=G.prev; $("gpaPrevH").value=G.prevH; $("gpaTarget").value=G.target; $("gpaPrev").max=top; $("gpaTarget").max=top}
+  var pts=0, hrs=0; G.rows.forEach(function(r){
+    var c=+r.cr||0, p;
+    if(num){if(r.m===""||r.m==null||isNaN(+r.m)) return; p=+r.m}
+    else p=(scale.filter(function(x){return x[0]===r.g})[0]||[0,0,0])[2];
+    pts+=c*p; hrs+=c;
+  });
   var sem=hrs?pts/hrs:0; $("gpaOut").textContent=sem.toFixed(2);
-  var pv=parseFloat(G.prev), ph=parseFloat(G.prevH), tg=parseFloat(G.target), hint=l.gpaScale;
+  var pv=parseFloat(G.prev), ph=parseFloat(G.prevH), tg=parseFloat(G.target), hint=S?(hrs?standingTxt(sem,S):""):l.gpaScale;
   if(!isNaN(pv)&&ph>0&&hrs){
-    $("gpaCumOut").textContent=((pv*ph+pts)/(ph+hrs)).toFixed(2);
-    if(!isNaN(tg)){var needSem=(tg*(ph+hrs)-pv*ph)/hrs; hint=(needSem>4?l.gpaNo:needSem<=sem?l.gpaHave:l.gpaNeed(needSem.toFixed(2)))+" "+l.gpaScale}
+    var cum=(pv*ph+pts)/(ph+hrs); $("gpaCumOut").textContent=cum.toFixed(2);
+    var better=!num||S.higher!==false;
+    if(!isNaN(tg)){var needSem=(tg*(ph+hrs)-pv*ph)/hrs, imp=better?needSem>top:needSem<(S.min||0), have=better?needSem<=sem:needSem>=sem; hint=(imp?l.gpaNo:have?l.gpaHave:l.gpaNeed(needSem.toFixed(2)))+" "+(S?standingTxt(cum,S):l.gpaScale)}
+    else if(S) hint=standingTxt(cum,S);
   }else $("gpaCumOut").textContent="—";
   $("gpaHint").textContent=hint;
 }
@@ -3095,6 +3342,7 @@ if(window.claude&&typeof window.claude.use==="function"){
   }).catch(function(){});
 }else if(IS_WEB){
   if(!useLocalAI()) tutorOff();   // free on-device AI for everyone; a saved Claude key switches to Claude
+  if(state.uni&&state.uni.dom) loadIndexes().then(function(){renderExamTypes(); if(route==="grades"||route==="stats"||route==="tutor") onRoute[route]&&onRoute[route]()}).catch(function(){});
   var wt=webTts(); if(wt) setupTts(wt); var wd=webDict(); if(wd){dict=wd; wireDictation()}
   renderAiKey(); var savedKey=getKey(); if(savedKey) activateKey(savedKey,false,true);
   if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});
