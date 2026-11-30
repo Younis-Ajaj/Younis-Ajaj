@@ -9,7 +9,7 @@ function textOf(messages) {
 function answer(messages, images) {
   const all = textOf(messages);
   if (all.includes("mind map")) return JSON.stringify({ center: "الفرضيات", branches: [{ title: "فرضية العدم", children: ["H0", "رفض"] }, { title: "الدلالة", children: ["alpha"] }, { title: "القيمة الاحتمالية", children: ["p-value"] }, { title: "الأخطاء", children: ["النوع الأول", "النوع الثاني"] }] });
-  if (all.includes("varied quiz")) return "```json\n" + JSON.stringify({ questions: [
+  if (all.includes("varied quiz") || all.includes('"type":"mcq"')) return "```json\n" + JSON.stringify({ questions: [
       { type: 'mcq', q: 'ما مستوى الدلالة الشائع؟', options: ['0.05', '0.5', '5', '50'], answer: 0, why: 'الأكثر استخداماً' },
       { type: 'mcq', q: 'ماذا تعني H0؟', options: ['البديلة', 'فرضية العدم', 'العينة', 'المجتمع'], answer: 1, why: 'تعريف' },
       { type: 'tf', q: 'نرفض فرضية العدم إذا كانت القيمة الاحتمالية أصغر من مستوى الدلالة.', answer: true, why: 'قاعدة القرار' },
