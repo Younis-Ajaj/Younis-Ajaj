@@ -201,7 +201,10 @@ function normQ(q){
   if(t==="mcq"){o.options=(Array.isArray(q.options)?q.options:[]).map(function(x){return qs_(x,300)}).filter(function(x){return x&&!isPlaceholder(x)}).slice(0,6); o.answer=+q.answer; return o.options.length>=2&&o.answer>=0&&o.answer<o.options.length?o:null}
   if(t==="tf"){var a=q.answer; o.answer=a===true||a==="true"||a===1||/^(صح|صحيح|نعم|true|t)$/i.test(String(a)); if(!(a===true||a===false||/^(true|false|صح|صحيح|خطأ|خطا|نعم|لا|0|1)$/i.test(String(a)))) return null; return o}
   if(t==="fill"){o.answer=qs_(q.answer,80); if(!o.answer) return null; if(!/_{2,}|…|\.\.\./.test(o.q)) o.q+=" ____"; return o}
-  if(t==="match"){o.pairs=(Array.isArray(q.pairs)?q.pairs:[]).map(function(p){return Array.isArray(p)?[qs_(p[0],160),qs_(p[1],240)]:null}).filter(function(p){return p&&p[0]&&p[1]}).slice(0,5); return o.pairs.length>=2?o:null}
+  if(t==="match"){var seenL={}, seenR={}; o.pairs=(Array.isArray(q.pairs)?q.pairs:[]).map(function(p){return Array.isArray(p)?[qs_(p[0],160),qs_(p[1],240)]:null}).filter(function(p){
+      if(!p||!p[0]||!p[1]||isPlaceholder(p[0])) return false; var a=normAns(p[0]), b=normAns(p[1]); if(seenL[a]||seenR[b]||a===b) return false; seenL[a]=seenR[b]=1; return true;   // no repeated terms or meanings
+    }).slice(0,5); return o.pairs.length>=2?o:null}
+  if(t==="order"){var seenO={}; q.items=(Array.isArray(q.items)?q.items:[]).filter(function(x){var k=normAns(x); if(!k||seenO[k]) return false; seenO[k]=1; return true})}
   if(t==="order"){o.items=(Array.isArray(q.items)?q.items:[]).map(function(x){return qs_(x,200)}).filter(function(x){return x&&!isPlaceholder(x)}).slice(0,6); return o.items.length>=3?o:null}
   if(t==="short"){o.answer=qs_(q.answer,600); if(!o.answer) return null; o.keys=(Array.isArray(q.keys)?q.keys:[]).map(function(x){return qs_(x,60)}).filter(Boolean).slice(0,6); if(!o.keys.length) o.keys=keyWords(o.answer); return o}
   return null;
