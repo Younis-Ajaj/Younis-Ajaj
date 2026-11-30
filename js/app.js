@@ -781,13 +781,20 @@ function glossaryPrompt(kind){
 }
 function cleanBit(x){return String(x||"").replace(/\*\*|__|`/g,"").replace(/^[\s\-–•*\d.)٠-٩]+/,"").replace(/\s+/g," ").trim()}
 function parseGlossary(text){
-  var pairs=[], steps=[], seen={}, inSteps=false;
+  var pairs=[], steps=[], seen={}, inSteps=false, pending="";
   String(text||"").split(/\n+/).forEach(function(line){
     var raw=line.trim(); if(!raw) return;
+    // a term alone on its line, then its definition on the next line
+    if(pending&&!/[:：]/.test(raw)&&!/^(الخطوات|steps)/i.test(raw)&&raw.split(" ").length>=3){raw=pending+": "+raw; pending=""}
     if(/^[#*\s]*(الخطوات|steps)\s*[*]*\s*$/i.test(raw.replace(/[:：]/g,""))){inSteps=true; return}   // (\b does not work next to Arabic letters)
     if(inSteps){var m=raw.match(/^[\s*]*[\d٠-٩]+\s*[.)\-–:]\s*(.+)$/); if(m){var st=cleanBit(m[1]); if(st.length>=4&&steps.indexOf(st)<0) steps.push(st.slice(0,160))} return}
-    var i=raw.search(/[:：]/); if(i<1) return;
-    var term=cleanBit(raw.slice(0,i)), def=cleanBit(raw.slice(i+1));
+    // "term: definition", "term - definition", "term – definition", or a bold term followed by its definition
+    var i=raw.search(/[:：]/), sep=1;
+    if(i<1){var m2=raw.match(/^(.{2,60}?)\s+[-–—]\s+/); if(m2){i=m2[1].length; sep=m2[0].length-m2[1].length}}
+    if(i<1){var m3=raw.match(/^\s*[\d.)\-*•\s]*\*\*([^*]{2,60})\*\*\s*(.+)$/); if(m3){raw=m3[1]+": "+m3[2]; i=m3[1].length; sep=1}}
+    if(i<1){pending=cleanBit(raw); return}
+    var term=cleanBit(raw.slice(0,i)), def=cleanBit(raw.slice(i+sep));
+    if(!def&&term){pending=term; return}
     var tw=term.split(" ").length, dw=def.split(" ").length, k=normAns(term);
     if(!term||!def||tw>6||dw<3||seen[k]||isPlaceholder(term)||/^(المصطلح|term|definition|التعريف)$/i.test(term)) return;
     seen[k]=1; pairs.push([term.slice(0,80),def.slice(0,240)]);
@@ -825,6 +832,7 @@ function localQuiz(kind){
     var g=parseGlossary(r.text), st=$("gqStatus"); if(st) st.textContent=l.gqProgress(g.pairs.length,g.steps.length);
   }}).then(function(r){
     var g=parseGlossary(r.text);
+    try{if(localStorage.getItem("younis.debug")==="1") console.info("[younis quiz] glossary reply:\n"+r.text+"\n[younis quiz] parsed: "+JSON.stringify(g))}catch(x){}
     if(g.pairs.length<4) throw {code:"invalid_json"};
     var qs=quizFromGlossary(g,mix);
     if(qs.length<3) throw {code:"invalid_json"};
