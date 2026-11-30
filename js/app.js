@@ -852,16 +852,27 @@ function localQuiz(kind){
   function dbg(label,text,g){try{if(localStorage.getItem("younis.debug")==="1") console.info("[younis quiz] "+label+":\n"+text+"\n[younis quiz] parsed: "+JSON.stringify(g))}catch(x){}}
   var sys="You are an expert, precise university lecturer. You always answer in English, in exactly the format asked.";
   var en=null;
+  function head(){return "## Key terms of "+(en.topic||en.course)+(en.course&&en.topic?" ("+en.course+")":"")+"\n"}
   function ask(){
-    var start="## Key terms of "+(en.topic||en.course)+(en.course&&en.topic?" ("+en.course+")":"")+"\n1. ";
+    var start=head()+"1. ";
     return sample(glossaryPrompt(kind,en),{system:sys,precise:true,prefill:start,signal:tctl.signal,cache:false,onText:function(r){var g=parseGlossary(r.text); status(l.gqProgress(g.pairs.length,g.steps.length))}})
       .then(function(r){var g=parseGlossary(r.text); dbg("glossary reply",r.text,g); return g});
+  }
+  /* The small model tends to stop at 4 terms whatever number is asked. Its reply is restarted with the terms it
+     wrote and the next number ("5. "), so it has to add terms on the same topic: a short call (~2 lines). */
+  function more(g){
+    if(g.pairs.length>=6) return g;
+    var start=head()+g.pairs.map(function(p,i){return (i+1)+". "+p[0]+": "+p[1]}).join("\n")+"\n"+(g.pairs.length+1)+". ";
+    return sample(glossaryPrompt(kind,en),{system:sys,precise:true,prefill:start,maxTokens:60*(6-g.pairs.length),signal:tctl.signal,cache:false,
+      onText:function(r){status(l.gqProgress(parseGlossary(r.text).pairs.length,g.steps.length))}})
+      .then(function(r){var g2=parseGlossary(r.text); dbg("more terms",r.text,g2); return g2.pairs.length>g.pairs.length?{pairs:g2.pairs.slice(0,6),steps:g.steps.length>=3?g.steps:g2.steps}:g})
+      .catch(function(e){if(e&&e.code==="cancelled") throw e; return g});
   }
   topicInEnglish().then(function(x){en=x; return ask()}).then(function(g){
     if(g.pairs.length>=4) return g;
     status(l.gqStep1);   // a reply that is not a usable list: ask once more
     return ask().then(function(g2){if(g2.pairs.length<4) throw {code:"invalid_json"}; return g2});
-  }).then(function(g){
+  }).then(more).then(function(g){
     var qs=quizFromGlossary(g,mix);
     if(qs.length<3) throw {code:"invalid_json"};
     startQuiz(qs,kind);
