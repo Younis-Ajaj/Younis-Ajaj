@@ -776,9 +776,9 @@ function examBrief(kind){
 function glossaryPrompt(kind,en){
   var t=en||state.tutor||{}, n=$("tNotes").value.trim(), all=kind==="final";
   return [
-    {role:"user",content:"Course: Biology. Topic: The cell.\nIn English, list the 4 most important terms of this topic, one per line as \"term: definition\", then a line STEPS, then the 3 steps of its main process in order."},
-    {role:"assistant",content:"## Key terms of The cell (Biology)\n1. Cell membrane: the layer around the cell that controls what enters and leaves.\n2. Nucleus: the organelle that holds the genetic material and controls the cell.\n3. Mitochondrion: the organelle that produces the cell's energy.\n4. Ribosome: the organelle that makes proteins.\nSTEPS\n1. The genetic material is copied\n2. The nucleus divides\n3. The cytoplasm divides"},
-    {role:"user",content:"Course: "+(t.course||"")+". Topic: "+(t.topic||"")+"."+(n?"\nUse these notes:\n"+n.slice(0,2500):"")+"\nIn English, list the 8 most important terms of this topic"+(all?" across the whole course":"")+", one per line as \"term: definition\", then a line STEPS, then the 4 steps of its main procedure in order. Write nothing else."}
+    {role:"user",content:"Course: Biology. Topic: The cell.\nIn English, list the 6 most important terms of this topic, one per line as \"term: definition\", then a line STEPS, then the 3 steps of its main process in order."},
+    {role:"assistant",content:"## Key terms of The cell (Biology)\n1. Cell membrane: the layer around the cell that controls what enters and leaves.\n2. Nucleus: the organelle that holds the genetic material and controls the cell.\n3. Mitochondrion: the organelle that produces the cell's energy.\n4. Ribosome: the organelle that makes proteins.\n5. Cytoplasm: the jelly-like fluid that fills the cell and holds the organelles.\n6. Chromosome: a long strand of DNA that carries the cell's genes.\nSTEPS\n1. The genetic material is copied\n2. The nucleus divides\n3. The cytoplasm divides"},
+    {role:"user",content:"Course: "+(t.course||"")+". Topic: "+(t.topic||"")+"."+(n?"\nUse these notes:\n"+n.slice(0,2500):"")+"\nIn English, list the 6 most important terms of this topic"+(all?" across the whole course":"")+", one per line as \"term: definition\", then a line STEPS, then the 4 steps of its main procedure in order. Write nothing else."}
   ];
 }
 /* The course and topic as the student typed them (often Arabic), in English: a tiny call with one example.
