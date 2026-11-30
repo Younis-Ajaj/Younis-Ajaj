@@ -144,7 +144,79 @@ function examBrief(kind){
   if(kind==="final") return "This is a practice version of the student's comprehensive written final exam"+(part?" ("+part.w+"% of the course grade"+(uni?" at "+uni:"")+")":"")+": cover the whole course, with more analytical and applied questions. ";
   return "";
 }
+/* ---------- the free on-device model: a glossary first, then the quiz is built from it ----------
+   A small model drifts off-topic and makes mistakes when asked for a long JSON quiz. Asked for one simple,
+   on-topic thing (the topic's key terms with short definitions, and the steps of its main procedure), it is
+   accurate and fast. The app then builds all six question types from that list, so every question is about
+   the topic, every wrong option is a real definition from the same topic, and every answer is known. */
+function glossaryPrompt(kind){
+  var t=state.tutor||{}, n=$("tNotes").value.trim(), en=state.lang==="en";
+  var scope=kind==="final"?(en?" Cover the whole course.":" غطِّ المادة كلها."):"";
+  if(en) return "You are an expert university lecturer. Course: "+(t.course||"")+". Topic: "+(t.topic||"")+"."+(n?"\nUse the student's notes first:\n"+n.slice(0,3000):"")+
+    "\nWrite the 8 most important terms of the topic \""+(t.topic||"")+"\" itself, one per line, exactly like this:\nterm: a precise one-sentence definition"+scope+
+    "\nThen a line with the word: STEPS\nThen the 4 steps of the main procedure of this topic, in the correct order, one per line starting with its number.\nWrite nothing else.";
+  return "أنت محاضر جامعي خبير. المادة: "+(t.course||"")+". الموضوع: "+(t.topic||"")+"."+(n?"\nاعتمد أولاً على مادة الطالب:\n"+n.slice(0,3000):"")+
+    "\nاكتب أهم 8 مصطلحات في موضوع «"+(t.topic||"")+"» نفسه، كل مصطلح في سطر بهذا الشكل بالضبط:\nالمصطلح: تعريفه الدقيق في جملة واحدة قصيرة"+scope+
+    "\nثم سطراً فيه كلمة: الخطوات\nثم 4 خطوات مرتبة لإجراء أساسي في هذا الموضوع، كل خطوة في سطر يبدأ برقمها.\nلا تكتب أي شيء آخر.";
+}
+function cleanBit(x){return String(x||"").replace(/\*\*|__|`/g,"").replace(/^[\s\-–•*\d.)٠-٩]+/,"").replace(/\s+/g," ").trim()}
+function parseGlossary(text){
+  var pairs=[], steps=[], seen={}, inSteps=false;
+  String(text||"").split(/\n+/).forEach(function(line){
+    var raw=line.trim(); if(!raw) return;
+    if(/^[#*\s]*(الخطوات|steps)\s*[*]*\s*$/i.test(raw.replace(/[:：]/g,""))){inSteps=true; return}   // (\b does not work next to Arabic letters)
+    if(inSteps){var m=raw.match(/^[\s*]*[\d٠-٩]+\s*[.)\-–:]\s*(.+)$/); if(m){var st=cleanBit(m[1]); if(st.length>=4&&steps.indexOf(st)<0) steps.push(st.slice(0,160))} return}
+    var i=raw.search(/[:：]/); if(i<1) return;
+    var term=cleanBit(raw.slice(0,i)), def=cleanBit(raw.slice(i+1));
+    var tw=term.split(" ").length, dw=def.split(" ").length, k=normAns(term);
+    if(!term||!def||tw>6||dw<3||seen[k]||isPlaceholder(term)||/^(المصطلح|term|definition|التعريف)$/i.test(term)) return;
+    seen[k]=1; pairs.push([term.slice(0,80),def.slice(0,240)]);
+  });
+  return {pairs:pairs.slice(0,10),steps:steps.slice(0,6)};
+}
+function quizFromGlossary(g,mix){
+  var l=L(), P=g.pairs, used=0, qs=[], topic=(state.tutor||{}).topic||"";
+  function next(){return P[(used++)%P.length]}
+  function others(pair,n,idx){return P.filter(function(p){return p!==pair}).sort(function(){return Math.random()-0.5}).slice(0,n).map(function(p){return p[idx]})}
+  for(var a=0;a<(mix.mcq||0);a++){
+    var p=next(), reverse=a%2===1, wrong=others(p,3,reverse?0:1); if(wrong.length<2) break;
+    var right=reverse?p[0]:p[1], opts=wrong.concat([right]).sort(function(){return Math.random()-0.5});
+    qs.push({t:"mcq",q:reverse?l.gqWhichTerm(p[1]):l.gqMeaning(p[0]),options:opts,answer:opts.indexOf(right),why:p[0]+": "+p[1]});
+  }
+  for(var b=0;b<(mix.tf||0);b++){
+    var q=next(), truth=Math.random()<0.5, wd=others(q,1,1)[0];
+    if(!wd) truth=true;
+    qs.push({t:"tf",q:l.gqTf(q[0],truth?q[1]:wd),answer:truth,why:truth?"":l.bRight+" "+q[0]+": "+q[1]});
+  }
+  for(var c=0;c<(mix.fill||0);c++){var f=next(); qs.push({t:"fill",q:l.gqFill(f[1]),answer:f[0],why:f[0]+": "+f[1]})}
+  for(var d=0;d<(mix.match||0)&&P.length>=3;d++){
+    var start=(used+d*3)%P.length, set=[]; for(var e=0;e<Math.min(4,P.length);e++) set.push(P[(start+e)%P.length]);
+    qs.push({t:"match",q:l.gqMatch,pairs:set.map(function(x){return [x[0],x[1]]}),why:""});
+  }
+  if((mix.order||0)&&g.steps.length>=3) qs.push({t:"order",q:l.gqOrder(topic),items:g.steps.slice(0,5),why:""});
+  for(var s=0;s<(mix.short||0);s++){var h=next(); qs.push({t:"short",q:l.gqShort(h[0]),answer:h[1],keys:keyWords(h[1]),why:""})}
+  return qs.map(normQ).filter(Boolean);
+}
+function localQuiz(kind){
+  var box=$("quiz"), l=L(), mix=QMIX_LOCAL[kind];
+  tctl=new AbortController(); busy(true); tErr(""); $("tutorPanel").hidden=true; $("feyBox").hidden=true;
+  box.innerHTML='<div class="sheet" style="margin-top:16px"><p class="soft" style="margin:0" id="gqStatus">'+esc(l.gqStep1)+'</p></div>';
+  sample(glossaryPrompt(kind),{signal:tctl.signal,cache:false,onText:function(r){
+    var g=parseGlossary(r.text), st=$("gqStatus"); if(st) st.textContent=l.gqProgress(g.pairs.length,g.steps.length);
+  }}).then(function(r){
+    var g=parseGlossary(r.text);
+    if(g.pairs.length<4) throw {code:"invalid_json"};
+    var qs=quizFromGlossary(g,mix);
+    if(qs.length<3) throw {code:"invalid_json"};
+    startQuiz(qs,kind);
+  }).catch(function(e){
+    box.innerHTML=""; if(e&&e.code==="cancelled") return;
+    if($("tNotes").value.trim().length>200&&basicQuiz(true)) return;
+    tErr(errCopy(e));
+  }).then(function(){busy(false)});
+}
 function runQuiz(base){
+  if(sample&&sample.local) return localQuiz(examKind());   // the free model: glossary first, quiz built by the app
   var box=$("quiz"), kind=examKind(), mix=(sample&&sample.local?QMIX_LOCAL:QMIX)[kind];
   tctl=new AbortController(); busy(true); tErr(""); $("tutorPanel").hidden=true; $("feyBox").hidden=true;
   box.innerHTML='<div class="sheet" style="margin-top:16px"><p class="soft" style="margin:0">'+L().qWriting+'</p></div>';
@@ -159,22 +231,6 @@ function runQuiz(base){
     "{\"type\":\"order\",\"q\":\"<instruction>\",\"items\":[\"<first real step>\",\"<second real step>\",\"<third real step>\",\"<fourth real step>\"],\"why\":\"<reason>\"},"+
     "{\"type\":\"short\",\"q\":\"<question answered in one or two sentences>\",\"answer\":\"<model answer>\",\"keys\":[\"<key word>\",\"<key word>\"],\"why\":\"<reason>\"}]}"+
     "\nFor mcq, answer is the index of the correct option (0-3); spread correct answers across positions, with convincing wrong options. For order, list items in the correct order (they are shuffled for the student). For fill, the answer is one or two words. Before fixing each answer, solve the question yourself and confirm it is correct.";
-  // the small on-device model writes in the language of its instructions: give an Arabic student Arabic instructions
-  if(sample&&sample.local&&state.lang!=="en"){
-    var AR={mcq:"اختيار من متعدد",tf:"صح أو خطأ",fill:"إكمال فراغ",match:"توصيل",order:"ترتيب",short:"إجابة قصيرة"};
-    var t=state.tutor||{};
-    prompt="أنت محاضر جامعي خبير. المادة: "+(t.course||"")+". الموضوع: "+(t.topic||"")+"."+($("tNotes").value.trim()?"\nاعتمد على مادة الطالب التالية أولاً:\n"+$("tNotes").value.trim().slice(0,3000):"")+
-      "\n"+(kind!=="quick"?(kind==="final"?"هذا تدريب على الامتحان النهائي الشامل للمادة كلها. ":"هذا تدريب على "+(kind==="first"?"الاختبار الأول":kind==="second"?"الاختبار الثاني":"الامتحان النصفي")+". "):"")+
-      "اكتب اختباراً متنوعاً باللغة العربية الفصحى فيه: "+Object.keys(mix).map(function(k){return mix[k]+" "+AR[k]}).join("، ")+". رتّب الأسئلة من الأسهل إلى الأصعب، وضع المصطلح العلمي بالإنجليزية بين قوسين عند أول ذكر له."+
-      "\nأعد JSON فقط دون أي نص آخر، واستبدل كل <...> بمحتوى حقيقي بالعربية عن الموضوع ولا تنسخه:\n{\"questions\":["+
-      "{\"type\":\"mcq\",\"q\":\"<سؤال>\",\"options\":[\"<خيار>\",\"<خيار>\",\"<خيار>\",\"<خيار>\"],\"answer\":<رقم الخيار الصحيح من 0 إلى 3>,\"why\":\"<السبب>\"},"+
-      "{\"type\":\"tf\",\"q\":\"<عبارة خبرية وليست سؤالاً>\",\"answer\":<true أو false>,\"why\":\"<السبب>\"},"+
-      "{\"type\":\"fill\",\"q\":\"<جملة فيها ____ مكان مصطلح>\",\"answer\":\"<المصطلح الناقص>\",\"why\":\"<السبب>\"},"+
-      "{\"type\":\"match\",\"q\":\"صِل كل مصطلح بمعناه\",\"pairs\":[[\"<مصطلح>\",\"<معناه>\"],[\"<مصطلح>\",\"<معناه>\"],[\"<مصطلح>\",\"<معناه>\"]],\"why\":\"<السبب>\"},"+
-      "{\"type\":\"order\",\"q\":\"رتّب الخطوات التالية\",\"items\":[\"<الخطوة الأولى>\",\"<الخطوة الثانية>\",\"<الخطوة الثالثة>\",\"<الخطوة الرابعة>\"],\"why\":\"<السبب>\"},"+
-      "{\"type\":\"short\",\"q\":\"<سؤال يجاب عنه بجملة أو جملتين>\",\"answer\":\"<الإجابة النموذجية>\",\"keys\":[\"<كلمة أساسية>\",\"<كلمة أساسية>\"],\"why\":\"<السبب>\"}]}"+
-      "\nفي order اكتب الخطوات بترتيبها الصحيح (التطبيق يخلطها للطالب). تأكد من صحة كل إجابة قبل كتابتها.";
-  }
   var sys=state.lang==="en"?"You write exam questions in English.":"أنت تكتب أسئلة امتحانات جامعية باللغة العربية الفصحى. اكتب كل الأسئلة والخيارات والإجابات والشرح بالعربية، وضع المصطلح العلمي بالإنجليزية بين قوسين عند أول ذكر له.";
   sample.json(prompt,{system:sys,signal:tctl.signal,cache:false,modelTier:"complex"})
     .then(function(d){
@@ -196,7 +252,7 @@ function isPlaceholder(x){return /<[^>]{1,40}>/.test(x)||/^(step|item|term|meani
 function normQ(q){
   if(!q||typeof q!=="object") return null;
   if(JSON.stringify(q).match(/<[^>]{1,40}>|"step \d/i)) return null;
-  var t=QTYPES.indexOf(q.type)>=0?q.type:(Array.isArray(q.options)?"mcq":""), o={t:t,q:qs_(q.q,600),why:qs_(q.why,600)};
+  var ty=q.type||q.t, t=QTYPES.indexOf(ty)>=0?ty:(Array.isArray(q.options)?"mcq":""), o={t:t,q:qs_(q.q,600),why:qs_(q.why,600)};
   if(!o.q) return null;
   if(t==="mcq"){o.options=(Array.isArray(q.options)?q.options:[]).map(function(x){return qs_(x,300)}).filter(function(x){return x&&!isPlaceholder(x)}).slice(0,6); o.answer=+q.answer; return o.options.length>=2&&o.answer>=0&&o.answer<o.options.length?o:null}
   if(t==="tf"){var a=q.answer; o.answer=a===true||a==="true"||a===1||/^(صح|صحيح|نعم|true|t)$/i.test(String(a)); if(!(a===true||a===false||/^(true|false|صح|صحيح|خطأ|خطا|نعم|لا|0|1)$/i.test(String(a)))) return null; return o}

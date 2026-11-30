@@ -184,23 +184,16 @@ function sse(text) {
   await p.click('[data-mode="explain"]'); await p.waitForTimeout(900);
   check('explain answers from the free model', (await p.textContent('#tutorOut')).includes('النموذج المجاني'));
   await p.click('[data-mode="quiz"]'); await p.waitForTimeout(900);
-  const nq = (await p.$$('#quiz .q')).length; check('free model writes a quiz (JSON read from a fenced reply)', nq === 7, 'n=' + nq);
+  const nq = (await p.$$('#quiz .q')).length;
   const types = await p.$$eval('#quiz .q', fs => fs.map(f => f.dataset.qt).join(','));
-  check('the quiz mixes six question types', types === 'mcq,mcq,tf,fill,match,order,short', types);
+  check('free model: the quiz is built from the topic glossary with all six types', nq === 6 && types === 'mcq,tf,fill,match,order,short', nq + ': ' + types);
+  const qtext = await p.textContent('#quiz');
+  check('free model: every question is about the topic (glossary terms, no template text)', ['فرضية العدم', 'مستوى الدلالة', 'القيمة الاحتمالية', 'الخطأ من النوع'].filter(t => qtext.includes(t)).length >= 3 && !qtext.includes('المصطلح: تعريفه') && !/<[^>]+>/.test(qtext));
+  check('free model: the ordering question uses the real steps of the topic', (await p.textContent('#quiz .q[data-qt="order"]')).includes('اختيار مستوى الدلالة'));
   check('exam types follow the university: first 20%, second 20%, final 50%', (await p.$$eval('#examType option', os => os.map(o => o.textContent).join('|'))) === 'اختبار سريع|الاختبار الأول (20%)|الاختبار الثاني (20%)|الامتحان النهائي الشامل (50%)', await p.$$eval('#examType option', os => os.map(o => o.textContent).join('|')));
-
-  // answer every type correctly: mcq, mcq, true/false, typed word (with a prefix and no diacritics), matching, ordering, short answer
-  await p.evaluate(() => {
-    const qs = [...document.querySelectorAll('#quiz .q')];
-    qs[0].querySelectorAll('input')[0].click(); qs[1].querySelectorAll('input')[1].click(); qs[2].querySelector('input[value="1"]').click();
-    qs[3].querySelector('.qin').value = 'الاول';
-    qs[4].querySelectorAll('select').forEach(s => { s.value = s.dataset.mj });
-    qs[5].querySelectorAll('select').forEach(s => { s.value = s.dataset.oj });
-    qs[6].querySelector('.qin').value = 'الأول هو رفض فرضية صحيحة، والثاني قبول فرضية خاطئة';
-  });
+  await p.evaluate(() => { document.querySelectorAll('#quiz .q select').forEach(s => { s.value = s.dataset.mj !== undefined ? s.dataset.mj : s.dataset.oj }) });
   await p.click('#gradeBtn'); await p.waitForTimeout(300); await D();
-  check('every question type is graded: 7 of 7 when all answers are right', (await p.textContent('#scoreOut')).includes('7') && (await p.$$('#quiz .q.ok')).length === 7, await p.textContent('#scoreOut'));
-
+  check('free model quiz: matching and ordering graded right, unanswered ones go to the notebook', (await p.$$('#quiz .q[data-qt="match"].ok')).length === 1 && (await p.$$('#quiz .q[data-qt="order"].ok')).length === 1 && (await p.evaluate(() => JSON.parse(localStorage.getItem('studyplan.v1')).mistakes.length)) >= 4);
   await p.selectOption('#examType', 'final'); await p.click('[data-mode="quiz"]'); await p.waitForTimeout(900);
   await p.click('#gradeBtn'); await p.waitForTimeout(300); await D();
   check('a final-exam practice shows its weight and fills the mistake notebook', (await p.textContent('#quiz h3')).includes('النهائي') && (await p.textContent('#scoreNote')).includes('من 50') && (await p.evaluate(() => JSON.parse(localStorage.getItem('studyplan.v1')).mistakes.length)) >= 7, await p.textContent('#scoreNote'));
@@ -230,6 +223,19 @@ function sse(text) {
   check('mind map renders', (await p.$$('#tutorExtra .mapnode')).length >= 8);
   await p.check('#examMode'); await p.click('[data-mode="quiz"]'); await p.waitForTimeout(1500); await D();
   check('timed AI quiz renders with timer', (await p.$$('#quiz .q')).length === 7 && await p.isVisible('#examLeft'));
+  // answer every type correctly: mcq, mcq, true/false, typed word (with a prefix and no diacritics), matching, ordering, short answer
+  await p.evaluate(() => {
+    const qs = [...document.querySelectorAll('#quiz .q')];
+    qs[0].querySelectorAll('input')[0].click(); qs[1].querySelectorAll('input')[1].click(); qs[2].querySelector('input[value="1"]').click();
+    qs[3].querySelector('.qin').value = 'الاول';
+    qs[4].querySelectorAll('select').forEach(s => { s.value = s.dataset.mj });
+    qs[5].querySelectorAll('select').forEach(s => { s.value = s.dataset.oj });
+    qs[6].querySelector('.qin').value = 'الأول هو رفض فرضية صحيحة، والثاني قبول فرضية خاطئة';
+  });
+  await p.click('#gradeBtn'); await p.waitForTimeout(300); await D();
+  check('every question type is graded: 7 of 7 when all answers are right', (await p.textContent('#scoreOut')).includes('7') && (await p.$$('#quiz .q.ok')).length === 7, await p.textContent('#scoreOut'));
+
+
   await p.click('[data-mode="cards"]'); await p.waitForTimeout(1500); await D();
   await p.click('#acAdd'); await p.waitForTimeout(300); await D();
   check('AI cards added to the deck', (await p.evaluate(() => JSON.parse(localStorage.getItem('studyplan.v1')).cards.length)) >= 3);
