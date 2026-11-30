@@ -6,7 +6,7 @@ if(IS_WEB&&window.top!==window.self){try{window.top.location.href=window.locatio
 var KEY="studyplan.v1";
 var HL=["--hl1","--hl2","--hl3","--hl4","--hl5","--hl6"];
 var GAP=[1,0.6,0.3], HPC=[1.5,2.5,3.5], OFFSET=[0,0.25,0.5];
-var VIEWS=["today","chat","lens","plan","focus","tutor","review","uni","stats","grades"].filter(function(v){return IS_WEB||(v!=="lens"&&v!=="uni")});
+var VIEWS=["today","chat","lens","plan","focus","tutor","review","stats","grades"].filter(function(v){return IS_WEB||v!=="lens"});
 var ICON={lens:"i-cam",uni:"i-uni",chat:"i-chat",today:"i-today",plan:"i-plan",focus:"i-focus",tutor:"i-tutor",review:"i-review",stats:"i-stats",grades:"i-grades"};
 var $=function(id){return document.getElementById(id)};
 var qa=function(sel,root){return [].slice.call((root||document).querySelectorAll(sel))};
@@ -180,6 +180,7 @@ function renderNav(){
 function go(){
   var h=(location.hash||"").replace("#","");
   if(h==="start"){openOnb(); h=""}
+  if(h==="uni"){history.replaceState(null,"","#stats"); h="stats"; setTimeout(function(){var g=$("gradSec"); if(g&&!g.hidden) g.scrollIntoView({block:"start"})},60)}
   route=(VIEWS.indexOf(h)>=0||h==="welcome")?h:(state.onboarded?"today":"welcome");
   var land=route==="welcome";
   $("landing").hidden=!land; document.querySelector(".shell").hidden=land; $("tabNav").hidden=land;

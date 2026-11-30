@@ -55,6 +55,7 @@
       <!-- ================= TODAY ================= -->
       <section class="view" id="v-today">
         <div id="demoBanner" class="banner" hidden><p data-t="demoNote"></p><button class="btn sm primary" id="realBtn" type="button" data-t="demoReal"></button></div>
+        <div id="uniNudge" class="banner nudge" hidden></div>
         <div id="eveBox" class="sheet eve" hidden style="margin-bottom:16px"></div>
         <div class="hero">
           <div class="sheet hello tape">
@@ -333,16 +334,11 @@
         <div class="sheet"><p class="soft small" style="margin:0" data-t="mistLede"></p><div class="actions ai-only" style="margin-top:10px"><button class="btn sm hl" id="mistAIBtn" type="button"><svg><use href="#i-tutor"/></svg><span data-t="mistAI"></span></button></div><div class="out" id="mistAIOut" aria-live="polite"></div><ul class="mlist" id="mlist"></ul></div>
       </section>
 
-      <!-- ================= MY UNIVERSITY: catalog and graduation tracker ================= -->
-      <section class="view" id="v-uni">
-        <header class="vhead"><h1 class="display"><span data-t="uniH"></span></h1><p data-t="uniLede"></p></header>
-        <div id="uniBody"></div>
-      </section>
-
       <!-- ================= STATS ================= -->
       <section class="view" id="v-stats">
         <header class="vhead"><h1 class="display"><span data-t="statsH"></span></h1><p data-t="statsLede"></p></header>
         <div class="kpis" id="sKpis"></div>
+        <section id="gradSec" hidden><h2 class="sec" data-t="gradSecH"></h2><div id="uniBody"></div></section>
         <h2 class="sec" data-t="repH"></h2>
         <div class="sheet tape mint"><p class="soft small" style="margin:0 0 10px" data-t="repLede"></p><div class="actions ai-only"><button class="btn sm hl" id="repBtn" type="button"><svg><use href="#i-tutor"/></svg><span data-t="repBtn"></span></button><button class="btn sm ghost" id="repStop" type="button" hidden data-t="stop"></button></div><p class="soft small noai-only" style="margin:0" id="repNoAI" data-t="repNoAI"></p><div class="out" id="repOut" aria-live="polite"></div></div>
         <h2 class="sec" data-t="heatH"></h2>
@@ -405,4 +401,5 @@
 <nav class="tabbar" id="tabNav" aria-label="Main" hidden></nav>
 <div class="modal" id="modal" hidden><div class="sheet"><div class="md" id="mdIcon"></div><h3 id="mdTitle"></h3><p class="soft" id="mdText"></p><button class="btn primary" id="mdOk" type="button" data-t="nice"></button></div></div>
 <canvas id="confetti" aria-hidden="true"></canvas>
+<div class="laiBar" id="laiBar" hidden aria-live="polite"></div>
 <div class="toast" aria-live="polite"><span id="toast"></span></div>

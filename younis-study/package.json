@@ -2,14 +2,16 @@
   "name": "younis-study",
   "version": "1.0.0",
   "private": true,
-  "description": "Younis (\u064a\u0648\u0646\u0633): an Arabic-first smart study platform for school and university students.",
+  "description": "Younis (يونس): an Arabic-first smart study platform for school and university students.",
   "scripts": {
     "build": "python3 build_web.py",
     "build:artifact": "python3 build_artifact.py",
     "test": "node tests/e2e.js"
   },
   "devDependencies": {
+    "@huggingface/transformers": "4.3.2",
     "axe-core": "4.14.1",
+    "esbuild": "0.25.12",
     "playwright": "1.63.0"
   }
 }

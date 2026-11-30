@@ -35,7 +35,8 @@ $("ttFile").addEventListener("change",async function(){
 });
 $("impGo").onclick=function(){
   var text=$("impText").value.trim(), l=L(), btn=this; if(text.length<6){toast(l.impEmpty); return}
-  if(!sample){impRows=parseTimetable(text); renderImport(); if(!impRows.length) toast(l.impNone); return}
+  // the exact parser first when the AI is the small on-device model (or absent): instant and never invents dates
+  if(!sample||sample.local){impRows=parseTimetable(text); if(impRows.length||!sample){renderImport(); if(!impRows.length) toast(l.impNone); return}}
   impCtl=new AbortController(); btn.disabled=true; $("impOut").innerHTML='<p class="soft small">'+esc(l.thinking)+'</p>';
   var prompt="Extract every exam from this exam timetable. Today is "+iso(today())+"; if a date has no year, use the nearest future date. Keep course names exactly as written (no codes unless they are the only name).\nTimetable:\n\"\"\"\n"+text.slice(0,15000)+"\n\"\"\"\nReturn JSON only: {\"exams\":[{\"name\":\"course\",\"date\":\"YYYY-MM-DD\"}]}";
   sample.json(prompt,{signal:impCtl.signal,cache:false})

@@ -95,7 +95,7 @@ function renderStats(){
   var tests=badgeTests();
   $("badges").innerHTML=l.badges.map(function(b,i){var on=!!state.badges[i]||tests[i]; return '<div class="bdg'+(on?" on":"")+'"><span class="md">'+(on?"★":"☆")+'</span><div><b>'+esc(b[0])+'</b><small>'+esc(b[1])+'</small></div></div>'}).join("");
 }
-onRoute.stats=function(){renderStats(); renderProfile()};
+onRoute.stats=function(){renderStats(); renderGrad(); renderProfile()};
 onRoute.welcome=function(){renderLanding()};
 $("expBtn").onclick=function(){saveFile("exam-plan-backup-"+iso(today())+".json",JSON.stringify(state,null,1)).catch(function(){})};
 $("impFile").addEventListener("change",function(){
@@ -113,7 +113,7 @@ $("wipeYes").onclick=function(){
   var lang=state.lang, theme=state.theme;
   state={lang:lang,theme:theme,subjects:[],hours:4,off:-1,done:{},start:null,built:false,updated:Date.now(),scores:[],tutor:{major:"",course:"",topic:""}};
   normalize(); addSubject(); addSubject(); current=null; save(); $("wipeAsk").hidden=true;
-  if(IS_WEB){clearKey(); sample=null; tutorOff(); renderAiKey()} $("result").hidden=true; renderAll(); toast(L().wiped);
+  if(IS_WEB){clearKey(); sample=null; if(!useLocalAI()) tutorOff(); renderAiKey()} $("result").hidden=true; renderAll(); toast(L().wiped);
 };
 
 /* ================= GRADES ================= */
@@ -200,7 +200,8 @@ if(window.claude&&typeof window.claude.use==="function"){
     });
   }).catch(function(){});
 }else if(IS_WEB){
-  tutorOff(); var wt=webTts(); if(wt) setupTts(wt); var wd=webDict(); if(wd){dict=wd; wireDictation()}
+  if(!useLocalAI()) tutorOff();   // free on-device AI for everyone; a saved Claude key switches to Claude
+  var wt=webTts(); if(wt) setupTts(wt); var wd=webDict(); if(wd){dict=wd; wireDictation()}
   renderAiKey(); var savedKey=getKey(); if(savedKey) activateKey(savedKey,false,true);
   if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});
 }else{tutorOff(); $("calBtn").hidden=true; $("expBtn").hidden=true}

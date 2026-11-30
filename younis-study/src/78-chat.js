@@ -50,9 +50,20 @@ function chatSystem(useFiles){
     "10. When planning helps, use their real courses and exam dates above, and point to the platform's tools (plan, focus room, flashcards, mistake notebook, tutor)."
   ].join("\n")+(notes?"\n\nThe student's own course material. Use it first when it is relevant, and say when an answer comes from it:\n\"\"\"\n"+notes+"\n\"\"\"":"");
 }
+/* The small on-device model follows short, plain instructions best (and reads them faster on a phone). */
+function chatSystemLite(useFiles){
+  var p=state.profile||{}, t=today();
+  var courses=(current?current.subs:[]).map(function(s){return s.name+" ("+diffDays(t,s.d)+" days to exam)"}).join("; ");
+  var notes=useFiles?$("tNotes").value.trim().slice(0,2500):"";
+  return "You are Younis (يونس), a kind and accurate study tutor for Arab students."+
+    (p.name?" Student: "+p.name+".":"")+(state.uni&&state.uni.uname?" University: "+state.uni.uname+".":"")+(p.major?" Major: "+p.major+".":"")+(courses?" Courses: "+courses+".":"")+
+    "\nAnswer the question directly first, then explain in short steps or bullets with one example when useful. Be exact; if you are not sure, say so. "+
+    "Reply in the student's language (Arabic by default) and keep scientific terms in English in parentheses. Use simple Markdown: - bullets, 1. steps, **bold**. "+
+    "Help the student learn; do not do graded exams for them."+(notes?"\nThe student's notes:\n"+notes:"");
+}
 function chatRender(){
   var l=L(), log=$("chatLog"), msgs=state.chat;
-  $("chatMode").textContent=sample?l.chatModeAI:l.chatModeLocal;
+  $("chatMode").textContent=sample?(sample.local?l.chatModeFree:l.chatModeAI):l.chatModeLocal;
   $("chatMode").className="chip"+(sample?" st0":"");
   log.innerHTML=msgs.length?msgs.map(function(m,i){
     return '<div class="msg '+(m.role==="user"?"user":"bot")+'">'+(m.role==="user"?'<p>'+esc(m.content).replace(/\n/g,"<br>")+'</p>':renderMd(m.content))+
@@ -66,12 +77,12 @@ function chatSend(text){
   text=String(text||"").trim().slice(0,4000); if(!text||chatCtl) return;
   $("chatIn").value=""; chatPush("user",text); chatRender(); markActive();
   if(!sample){chatPush("assistant",localReply(text)); chatRender(); return}
-  var hist=state.chat.slice(-20), sys=chatSystem($("chatFiles").checked);
+  var local=!!sample.local, hist=state.chat.slice(local?-6:-20), sys=local?chatSystemLite($("chatFiles").checked):chatSystem($("chatFiles").checked);
   while(hist.length&&hist[0].role!=="user") hist.shift();
-  var turns=hist.map(function(m,i){return {role:m.role,content:i===0?sys+"\n\n---\nStudent message:\n"+m.content:m.content}});
+  var turns=hist.map(function(m,i){return {role:m.role,content:!local&&i===0?sys+"\n\n---\nStudent message:\n"+m.content:m.content}});
   var log=$("chatLog"), bubble=document.createElement("div"); bubble.className="msg bot"; bubble.innerHTML='<p class="soft">'+esc(L().tThinking)+'</p>'; log.appendChild(bubble); log.scrollTop=log.scrollHeight;
   chatCtl=new AbortController(); $("chatSend").disabled=true; $("chatStop").hidden=false;
-  sample(turns,{signal:chatCtl.signal,cache:false,onText:function(r){bubble.innerHTML=renderMd(r.text); log.scrollTop=log.scrollHeight}})
+  sample(turns,{system:local?sys:undefined,signal:chatCtl.signal,cache:false,onText:function(r){bubble.innerHTML=renderMd(r.text); log.scrollTop=log.scrollHeight}})
     .then(function(r){chatPush("assistant",r.text)})
     .catch(function(e){
       var kept=e&&e.text?e.text:"";

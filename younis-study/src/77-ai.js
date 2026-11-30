@@ -84,7 +84,7 @@ function enableAI(fn){
   sample=fn; sampleChecked=true;
   $("coach").hidden=false; $("tutorNote").hidden=true; $("tutor").classList.remove("basic");
   document.body.classList.remove("noai");
-  if(route==="lens"||route==="uni") onRoute[route]();   // the key can finish loading after the page drew
+  if(route==="lens"||route==="stats") onRoute[route]();   // the AI can switch on after the page drew
 }
 function activateKey(k,remember,silent){
   var l=L();
@@ -96,22 +96,43 @@ function activateKey(k,remember,silent){
 }
 function renderAiKey(){
   var box=$("aiKeyBox"); if(!IS_WEB){box.hidden=true; return}
-  var l=L(), on=!!getKey()&&!!sample; box.hidden=false;
-  box.innerHTML=on?
-    '<div class="row c" style="justify-content:space-between"><div><h3>'+esc(l.aiOn)+'</h3><p class="soft small" style="margin:2px 0 0">'+esc(l.aiPrivacy)+'</p></div><div class="actions"><button class="btn sm" type="button" id="aiTest">'+esc(l.aiTest)+'</button><button class="btn sm ghost" type="button" id="aiRemove">'+esc(l.aiRemove)+'</button></div></div><p class="soft small" id="aiTestOut" style="margin:8px 0 0"></p>':
-    '<h3>'+esc(l.aiKeyH)+'</h3><p class="soft small" style="margin:4px 0 12px">'+esc(l.aiKeyLede)+'</p>'+
-    '<div class="row"><div class="field"><label for="aiKey">'+esc(l.aiKeyL)+'</label><input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" dir="ltr"></div><button class="btn primary" type="button" id="aiSave">'+esc(l.aiActivate)+'</button></div>'+
+  var l=L(), claude=!!getKey()&&!!sample&&!sample.local; box.hidden=false;
+  var keyForm='<div class="row"><div class="field"><label for="aiKey">'+esc(l.aiKeyL)+'</label><input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" dir="ltr"></div><button class="btn" type="button" id="aiSave">'+esc(l.aiActivate)+'</button></div>'+
     '<label class="row c" style="gap:8px;margin:10px 0 0;color:var(--ink);font-size:.9rem"><input type="checkbox" id="aiRemember" style="width:18px;height:18px;accent-color:var(--ink)">'+esc(l.aiRemember)+'</label>'+
     '<p class="soft small" style="margin:10px 0 0">'+esc(l.aiPrivacy)+' <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">'+esc(l.aiGetKey)+'</a></p>';
+  if(claude){
+    box.innerHTML='<div class="row c" style="justify-content:space-between"><div><h3>'+esc(l.aiOn)+'</h3><p class="soft small" style="margin:2px 0 0">'+esc(l.aiPrivacy)+'</p></div><div class="actions"><button class="btn sm" type="button" id="aiTest">'+esc(l.aiTest)+'</button><button class="btn sm ghost" type="button" id="aiRemove">'+esc(l.aiRemove)+'</button></div></div><p class="soft small" id="aiTestOut" style="margin:8px 0 0"></p>'+
+      (laiSupported()?'<p class="soft small" style="margin:8px 0 0">'+esc(l.laiBack)+'</p>':'');
+    return;
+  }
+  if(!laiSupported()){
+    box.innerHTML='<h3>'+esc(l.aiKeyH)+'</h3><p class="soft small" style="margin:4px 0 12px">'+esc(l.laiNoSupport)+'</p>'+keyForm;
+    return;
+  }
+  var st=LAI.st, line, act="";
+  if(st==="ready"){line=l.laiReady(LAI.device==="webgpu"); act='<button class="btn sm ghost" type="button" data-lai="del">'+esc(l.laiDel)+'</button>'}
+  else if(st==="loading"||st==="ask"){line=l.laiLoadingH; act='<button class="btn sm ghost" type="button" data-lai="stop">'+esc(l.laiCancel)+'</button>'}
+  else if(st==="error"&&LAI.err!=="cancelled"){line=errCopy({code:LAI.err}); act='<button class="btn sm" type="button" data-lai="get">'+esc(l.laiRetry)+'</button>'}
+  else{line=LAI.cached?l.laiCached:l.laiAuto(LAI.size); act=LAI.cached?"":'<button class="btn sm" type="button" data-lai="get">'+esc(l.laiGetNow)+'</button>'}
+  var gpuOk=LAI.gpu!==false, busy=st==="loading"||st==="ask";
+  var models='<div style="margin-top:12px"><span class="lab" id="laiModelL">'+esc(l.laiModelQ)+'</span><div class="seg" role="group" aria-labelledby="laiModelL">'+
+    ["fast","better"].map(function(k){var m=LAI_MODELS[k], off=(m.gpu&&!gpuOk)||busy; return '<button type="button" data-laim="'+k+'" aria-pressed="'+(LAI.pick===k)+'"'+(off?" disabled":"")+'>'+esc(l.laiModel[k](m.size))+'</button>'}).join("")+'</div>'+
+    '<p class="soft small" style="margin:6px 0 0">'+esc(gpuOk?l.laiModelHint:l.laiModelNoGpu)+'</p></div>';
+  box.innerHTML='<div class="row c" style="justify-content:space-between;gap:10px"><div style="flex:1 1 260px"><h3>'+esc(l.laiH)+' <span class="vtag">'+esc(l.laiFree)+'</span></h3>'+
+    '<p class="soft small" style="margin:4px 0 0">'+esc(l.laiLede)+'</p><p style="margin:8px 0 0" role="status">'+esc(line)+'</p></div><div class="actions">'+act+'</div></div>'+models+
+    '<details class="aiMore"><summary>'+esc(l.laiClaudeH)+'</summary><p class="soft small" style="margin:6px 0 12px">'+esc(l.laiClaudeLede)+'</p>'+keyForm+'</details>';
+  if(LAI.cached===null) laiIsCached().then(function(){if(LAI.st==="idle") renderAiKey()});
+  if(LAI.gpu===null) laiGpu().then(function(){renderAiKey()});
 }
 document.addEventListener("click",function(e){
+  var mb=e.target.closest("[data-laim]"); if(mb){laiChoose(mb.dataset.laim); return}
   var id=e.target.id, l=L();
   if(id==="aiSave"){
     var k=($("aiKey").value||"").trim();
     if(!/^sk-ant-[A-Za-z0-9_\-]{20,}$/.test(k)){toast(l.aiBadFormat); return}
     activateKey(k,$("aiRemember").checked,false); return;
   }
-  if(id==="aiRemove"){clearKey(); sample=null; tutorOff(); renderAiKey(); toast(l.aiRemoved); return}
+  if(id==="aiRemove"){clearKey(); sample=null; if(!useLocalAI()) tutorOff(); renderAiKey(); toast(l.aiRemoved); return}
   if(id==="aiTest"&&sample){
     var out=$("aiTestOut"); out.textContent=l.tThinking; e.target.disabled=true;
     sample("Reply with the single word: OK",{effort:"low",maxTokens:2000}).then(function(){out.textContent=l.aiTestOk},function(err){out.textContent=errCopy(err)}).then(function(){e.target.disabled=false});

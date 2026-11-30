@@ -105,9 +105,12 @@ $("lTheme").onclick=function(){$("themeBtn").click(); $("lTheme").innerHTML=$("t
 
 /* ================= ONBOARDING ================= */
 var O=null;
-function openOnb(){
-  var p=state.profile||{};
-  O={step:0,name:p.name||"",stage:p.stage>=0?p.stage:-1,country:p.country||guessCountry(),branch:p.branch||0,major:p.major||"",pray:!!p.pray,picks:[],dates:{},hours:state.hours||4,off:state.off,time:p.time||1};
+/* mode "uni": only the university + major steps (returning students, or "change" from Progress) */
+function openOnb(mode){
+  var p=state.profile||{}, u=state.uni||{};
+  O={step:0,mode:mode||"",name:p.name||"",stage:p.stage>=0?p.stage:-1,country:p.country||guessCountry(),branch:p.branch||0,major:p.major||"",pray:!!p.pray,picks:[],dates:{},hours:state.hours||4,off:state.off,time:p.time||1,
+    uni:u.dom?{dom:u.dom,name:u.uname||u.dom,cat:u.cat||""}:null,pid:u.src==="cat"?u.pid||"":"",uniOther:!u.dom&&!!p.uniName,uniName:u.dom?"":(p.uniName||""),majOther:false,uq:"",mq:"",pq:"",ids:{}};
+  if(O.mode==="uni"){O.stage=2; O.step=1; if(u.cc&&COUNTRIES.some(function(c){return c[0]===u.cc})) O.country=u.cc}
   $("onb").hidden=false; renderOnb();
 }
 function guessCountry(){
@@ -116,11 +119,23 @@ function guessCountry(){
   return "JO";
 }
 function onbSeg(field,labels,val){return '<div class="seg">'+labels.map(function(x,i){return '<button type="button" data-of="'+field+'" data-ov="'+i+'" aria-pressed="'+(i===val)+'">'+esc(x)+'</button>'}).join("")+'</div>'}
+function onbSteps(){return O.mode==="uni"?(O.pid?[1,2]:[1]):[0,1,2,3,4]}
+function onbPlanOn(){return O.stage===2&&!!O.pid&&!!O.uni&&!!O.uni.cat}
 function renderOnb(){
-  var l=L(), o=l.onb, s=O.step, h="";
-  $("onbDots").innerHTML=[0,1,2,3,4].map(function(i){return '<i class="'+(i===s?"on":i<s?"done":"")+'"></i>'}).join("");
-  $("onbOwl").innerHTML=owlSvg(s===4?"happy":""); $("onbSay").textContent=o.say[s];
-  if(s===0){
+  var l=L(), o=l.onb, s=O.step, h="", uniStep=s===1&&O.stage===2, planStep=s===2&&onbPlanOn(), steps=onbSteps();
+  // the university step needs the catalog index, the courses step needs this university's catalog
+  if((uniStep&&!catIdx)||(planStep&&!catCache[O.uni.cat])){
+    $("onbStep").innerHTML='<p class="soft" role="status">'+esc(l.onbLoading)+'</p>';
+    (uniStep?loadIndexes():loadIndexes().then(function(){return loadCat(O.uni.cat)})).then(renderOnb,function(){
+      if(planStep){O.pid=""; renderOnb()} else {catIdx=catIdx||[]; renderOnb()}
+    });
+    return;
+  }
+  $("onbDots").innerHTML=steps.map(function(i){return '<i class="'+(i===s?"on":i<s?"done":"")+'"></i>'}).join("");
+  $("onbOwl").innerHTML=owlSvg(s===4?"happy":""); $("onbSay").textContent=uniStep?l.onbUniSay:planStep?l.onbPlanSay:o.say[s];
+  if(uniStep) h=onbUniHtml();
+  else if(planStep) h=onbPlanHtml();
+  else if(s===0){
     h='<h2>'+esc(o.h[0])+'</h2><div style="margin:10px 0 16px"><label for="oName">'+esc(o.nameL)+'</label><input type="text" id="oName" autocomplete="given-name" placeholder="'+esc(o.nameP)+'" value="'+esc(O.name)+'"></div>'+
       '<span class="lab">'+esc(o.stageQ)+'</span><div class="bigseg">'+o.stages.map(function(st,i){return '<button type="button" data-of="stage" data-ov="'+i+'" aria-pressed="'+(O.stage===i)+'"><svg><use href="#'+["i-review","i-grades","i-tutor"][i]+'"/></svg><b>'+esc(st[0])+'</b><small>'+esc(st[1])+'</small></button>'}).join("")+'</div>';
   }else if(s===1){
@@ -147,11 +162,127 @@ function renderOnb(){
   }
   $("onbStep").innerHTML=h; $("onbErr").hidden=true;
   if(s===4) $("oOff").value=String(O.off);
-  $("onbBack").textContent=o.back; $("onbBack").style.visibility=s?"visible":"hidden";
-  $("onbNext").textContent=s===4?o.finish:o.next; $("onbDemo").textContent=o.skipDemo; $("onbDemo").hidden=s!==0;
+  if(uniStep){onbFillUnis(); onbFillProgs()}
+  var last=s===steps[steps.length-1];
+  $("onbBack").textContent=o.back; $("onbBack").style.visibility=s>steps[0]?"visible":"hidden";
+  $("onbNext").textContent=O.mode==="uni"&&last?l.onbSave:s===4?o.finish:o.next; $("onbDemo").textContent=o.skipDemo; $("onbDemo").hidden=s!==0||!!O.mode;
+}
+
+/* ---------- step 2 for university students: country -> university -> major ---------- */
+function onbChosen(title,sub,verified,action){
+  return '<div class="chosen"><div><b class="rtl">'+esc(title)+'</b><small><bdi>'+esc(sub)+'</bdi>'+(verified?' <span class="vtag">✓ '+esc(L().uniVerified)+'</span>':'')+'</small></div><button class="btn sm ghost" type="button" data-ou="'+action+'">'+esc(L().onbChange)+'</button></div>';
+}
+function onbProg(){var c=O.uni&&catFor(O.uni.dom), cat=c&&catCache[c.id]; return cat&&O.pid?cat.programs.filter(function(p){return p.id===O.pid})[0]:null}
+function onbUniHtml(){
+  var l=L(), o=l.onb, c=O.uni&&catFor(O.uni.dom);
+  var h='<h2>'+esc(l.onbUniH)+'</h2><div style="margin-top:10px"><label for="oCountry">'+esc(o.countryL)+'</label><select id="oCountry">'+COUNTRIES.map(function(x){return '<option value="'+x[0]+'"'+(x[0]===O.country?" selected":"")+'>'+esc(cName(x))+'</option>'}).join("")+'</select></div>';
+  h+='<div class="onbf"><span class="lab" id="oUniLab">'+esc(l.onbUniL)+'</span>';
+  if(O.uni) h+=onbChosen(c?loc(c.name):O.uni.name,O.uni.dom,!!c,"chuni");
+  else if(O.uniOther) h+='<input type="text" id="oUniName" maxlength="120" autocomplete="organization" aria-labelledby="oUniLab" placeholder="'+esc(l.onbUniName)+'" value="'+esc(O.uniName)+'"><button class="link" type="button" data-ou="unilist">'+esc(l.onbUniList)+'</button>';
+  else h+='<input type="search" id="oUniQ" autocomplete="off" aria-labelledby="oUniLab" aria-controls="oUniList" placeholder="'+esc(l.onbUniP)+'" value="'+esc(O.uq)+'"><ul class="pick onbpick" id="oUniList" aria-labelledby="oUniLab"><li class="empty">'+esc(l.onbLoading)+'</li></ul><button class="link" type="button" data-ou="other">'+esc(l.onbUniOther)+'</button>';
+  h+='</div>';
+  if(O.uni||O.uniOther){
+    h+='<div class="onbf"><span class="lab" id="oMajLab">'+esc(l.onbMajL)+'</span>';
+    var prog=onbProg();
+    if(c&&!O.majOther){
+      if(O.pid&&prog) h+=onbChosen(loc(prog),l.uniHours(prog.hours),true,"chprog");
+      else h+='<input type="search" id="oMajQ" autocomplete="off" aria-labelledby="oMajLab" aria-controls="oMajList" placeholder="'+esc(l.onbMajP)+'" value="'+esc(O.mq)+'"><ul class="pick onbpick" id="oMajList" aria-labelledby="oMajLab"><li class="empty">'+esc(l.onbLoading)+'</li></ul><button class="link" type="button" data-ou="majother">'+esc(l.onbMajOther)+'</button>';
+    }else h+='<input type="text" id="oMajor" maxlength="60" aria-labelledby="oMajLab" placeholder="'+esc(o.majorP)+'" value="'+esc(O.major)+'">'+(c?'<button class="link" type="button" data-ou="majlist">'+esc(l.onbUniList)+'</button>':'');
+    h+='</div>';
+  }
+  if(O.mode!=="uni") h+='<label class="row c" style="gap:10px;margin-top:16px;color:var(--ink);font-size:.95rem"><input type="checkbox" id="oPray"'+(O.pray?" checked":"")+' style="width:20px;height:20px;accent-color:var(--ink)">'+esc(o.prayL)+'</label>';
+  return h;
+}
+var onbTyping=0;
+function onbFillUnis(){
+  var l=L(), cc=O.country, list=$("oUniList"); if(!list) return;
+  loadCountry(cc).then(function(arr){
+    if(O.country!==cc||!$("oUniList")) return;
+    var q=O.uq, phrase=fold(q);
+    var rows=arr.map(function(x,i){var c=catFor(x[1]); return {i:i,name:x[0],dom:x[1],cat:c}}).filter(function(r){return matches(r.name+" "+r.dom+" "+(r.cat?r.cat.name.ar+" "+r.cat.name.en:""),q)});
+    rows.forEach(function(r){var n=fold(r.cat?r.cat.name.ar+" "+r.cat.name.en+" "+r.name:r.name), at=phrase?n.indexOf(phrase):-1; r.score=(r.cat?4:0)+(at===0?2:0)+(at>=0?1:0)});
+    rows.sort(function(a,b){return (b.score-a.score)||(a.i-b.i)});
+    $("oUniList").innerHTML=rows.length?rows.slice(0,q?40:8).map(function(r){
+      return '<li><button type="button" data-ou="uni" data-i="'+r.i+'"><span><span class="rtl">'+esc(r.cat?loc(r.cat.name):r.name)+'</span><span class="sub">'+esc(r.cat&&state.lang!=="en"?r.name+" · "+r.dom:r.dom)+'</span></span>'+(r.cat?'<span class="vtag">✓ '+esc(l.uniVerified)+'</span>':'')+'</button></li>';
+    }).join(""):'<li class="empty">'+esc(l.uniNoMatch)+'</li>';
+  }).catch(function(){var x=$("oUniList"); if(x) x.innerHTML='<li class="empty">'+esc(l.onbNoUnis)+'</li>'});
+}
+function onbFillProgs(){
+  var l=L(), list=$("oMajList"), c=O.uni&&catFor(O.uni.dom); if(!list||!c) return;
+  loadCat(c.id).then(function(cat){
+    if(!$("oMajList")) return;
+    var facs=cat.faculties.map(function(f){return f.en});
+    var progs=cat.programs.filter(function(p){return matches(p.en+" "+p.ar,O.mq)});
+    $("oMajList").innerHTML=progs.length?progs.slice(0,O.mq?60:12).map(function(p){
+      var f=cat.faculties[facs.indexOf(p.fac)];
+      return '<li><button type="button" data-ou="prog" data-p="'+esc(p.id)+'"><span><span class="rtl">'+esc(loc(p))+'</span><span class="sub rtl">'+esc(loc(f))+' · '+esc(l.uniHours(p.hours))+(p.degree==="diploma"?" · "+esc(l.uniDiploma):"")+'</span></span></button></li>';
+    }).join("")+(!O.mq&&progs.length>12?'<li class="empty">'+esc(l.onbMajMore(progs.length))+'</li>':''):'<li class="empty">'+esc(l.uniNoMatch)+'</li>';
+  }).catch(function(){var x=$("oMajList"); if(x) x.innerHTML='<li class="empty">'+esc(l.uniLoadFail)+'</li>'});
+}
+
+/* ---------- step 3 for students of a verified plan: this semester's courses, from the official plan ---------- */
+function onbPlanHtml(){
+  var l=L(), o=l.onb, prog=onbProg();
+  return '<h2>'+esc(l.onbPlanH)+'</h2><p class="small" id="oPicked">'+esc(o.picked(O.picks.length))+'</p><p class="soft small" style="margin:-4px 0 10px">'+esc(l.onbPlanSrc(loc(prog)))+'</p>'+
+    '<div class="field"><input type="search" id="oPlanQ" autocomplete="off" placeholder="'+esc(l.onbPlanQ)+'" aria-label="'+esc(l.onbPlanQ)+'" value="'+esc(O.pq)+'"></div>'+
+    '<div id="oPlanList">'+onbPlanList()+'</div>'+
+    '<div class="row c" style="margin-top:14px"><div class="field"><input type="text" id="oCustom" placeholder="'+esc(o.customP)+'" aria-label="'+esc(o.customP)+'"></div><button class="btn sm" type="button" id="oAdd">'+esc(o.addCustom)+'</button></div>';
+}
+function onbPlanList(){
+  var l=L(), prog=onbProg(), cat=catCache[O.uni.cat]; if(!prog) return "";
+  var gs=(prog.groups||[]).map(function(g,i){return {g:g,i:i}}).filter(function(x){return x.g.g!=="remedial"}).sort(function(a,b){return (GROUP_ORDER.indexOf(a.g.g)-GROUP_ORDER.indexOf(b.g.g))||(a.i-b.i)});
+  var out=gs.map(function(x){
+    var g=x.g, ids=g.c.filter(function(id){var c=cat.courses[id]||{}; return matches((c.en||"")+" "+(c.ar||"")+" "+id,O.pq)});
+    if(!ids.length) return "";
+    return '<div class="catg"><h4>'+esc((loc(g.label)||l.grp[g.g]||l.grp.other)+" · "+l.kind[g.k])+'</h4><div class="chips">'+ids.map(function(id){
+      var c=cat.courses[id]||{}, n=loc(c)||id;
+      return '<button type="button" data-pc="'+esc(id)+'" title="'+esc(id+" · "+(c.cr||"?")+" "+l.crH)+'" aria-pressed="'+(O.picks.indexOf(n)>=0)+'">'+esc(n)+'</button>';
+    }).join("")+'</div></div>';
+  }).join("");
+  var custom=O.picks.filter(function(n){return !O.ids[n]});
+  if(custom.length) out+='<div class="catg"><div class="chips">'+custom.map(function(n){return '<button type="button" data-pick="'+esc(n)+'" aria-pressed="true">'+esc(n)+'</button>'}).join("")+'</div></div>';
+  return out||'<p class="empty">'+esc(l.uniNoMatch)+'</p>';
+}
+
+/* Save the university choice into the tracker's state (used by full onboarding and by "university" mode). */
+function onbSaveUni(){
+  if(O.stage!==2) return;
+  var prev=state.uni||{}, keep=O.uni&&prev.dom===O.uni.dom&&(O.pid?prev.pid===O.pid:prev.src!=="cat"), prog=onbProg();
+  if(O.uni) state.uni={cc:O.country,dom:O.uni.dom,uname:O.uni.name,cat:O.uni.cat||"",pid:O.pid||(keep?prev.pid||"":""),src:O.pid?"cat":(keep?prev.src||"":""),st:keep?(prev.st||{}):{},perSem:prev.perSem||15};
+  else state.uni={cc:O.country,perSem:prev.perSem||15,st:{}};
+  O.picks.forEach(function(n){var id=O.ids[n]; if(id&&state.uni.st[id]!=="d") state.uni.st[id]="n"});
+  state.profile=state.profile||{};
+  state.profile.stage=2;
+  var vc=O.uni&&catFor(O.uni.dom);
+  state.profile.uniName=O.uni?(vc?loc(vc.name):O.uni.name):O.uniName.trim();
+  state.profile.major=prog?loc(prog):O.major.trim();
+  state.tutor=state.tutor||{}; state.tutor.level="uni"; if(state.profile.major) state.tutor.major=state.profile.major;
+  state.uniNudgeOff=true;
 }
 function onbErr(m){var e=$("onbErr"); e.textContent=m; e.hidden=false}
 $("onbStep").addEventListener("click",function(e){
+  var u=e.target.closest("[data-ou]");
+  if(u){
+    var a=u.dataset.ou;
+    if(a==="uni"){var r=uniCountry[O.country][+u.dataset.i], c=catFor(r[1]); O.uni={dom:r[1],name:r[0],cat:c?c.id:""}; O.pid=""; O.mq=""; O.majOther=false; O.picks=[]; O.ids={}}
+    else if(a==="chuni"){O.uni=null; O.pid=""; O.uq=""; O.picks=[]; O.ids={}}
+    else if(a==="other"){O.uniOther=true; O.uni=null; O.pid=""}
+    else if(a==="unilist") O.uniOther=false;
+    else if(a==="prog"){O.pid=u.dataset.p; O.picks=[]; O.ids={}; var pr=onbProg(); if(pr) O.major=loc(pr)}
+    else if(a==="chprog"){O.pid=""; O.mq=""; O.picks=[]; O.ids={}}
+    else if(a==="majother"){O.majOther=true; O.pid=""}
+    else if(a==="majlist") O.majOther=false;
+    renderOnb();
+    var f=$("oMajQ")||$("oMajor")||$("oUniQ")||$("oUniName"); if(f&&a!=="prog") f.focus(); else $("onbNext").focus();
+    return;
+  }
+  var pc=e.target.closest("[data-pc]");
+  if(pc){
+    var cat=catCache[O.uni.cat], id=pc.dataset.pc, n=loc(cat.courses[id])||id, k=O.picks.indexOf(n);
+    if(k>=0){O.picks.splice(k,1); delete O.ids[n]} else if(O.picks.length<12){O.picks.push(n); O.ids[n]=id} else return;
+    pc.setAttribute("aria-pressed",String(k<0)); $("oPicked").textContent=L().onb.picked(O.picks.length);
+    return;
+  }
   var b=e.target.closest("[data-of]");
   if(b){O[b.dataset.of]=+b.dataset.ov; qa('[data-of="'+b.dataset.of+'"]',$("onbStep")).forEach(function(x){x.setAttribute("aria-pressed",String(x===b))}); return}
   var p=e.target.closest("[data-pick]");
@@ -166,15 +297,19 @@ $("onbStep").addEventListener("input",function(e){
   var t=e.target;
   if(t.id==="oName") O.name=t.value.slice(0,30);
   else if(t.id==="oMajor") O.major=t.value.slice(0,60);
+  else if(t.id==="oUniName") O.uniName=t.value.slice(0,120);
+  else if(t.id==="oUniQ"){O.uq=t.value; clearTimeout(onbTyping); onbTyping=setTimeout(onbFillUnis,150)}
+  else if(t.id==="oMajQ"){O.mq=t.value; clearTimeout(onbTyping); onbTyping=setTimeout(onbFillProgs,150)}
+  else if(t.id==="oPlanQ"){O.pq=t.value; clearTimeout(onbTyping); onbTyping=setTimeout(function(){var x=$("oPlanList"); if(x) x.innerHTML=onbPlanList()},150)}
   else if(t.id==="oCountry") O.country=t.value;
   else if(t.id==="oPray") O.pray=t.checked;
   else if(t.id==="oHours"){O.hours=+t.value; $("oHoursOut").textContent=dur(O.hours*2)}
   else if(t.id==="oOff") O.off=+t.value;
   else if(t.dataset.od) O.dates[t.dataset.od].date=t.value;
 });
-$("onbStep").addEventListener("change",function(e){var t=e.target; if(t.id==="oCountry") O.country=t.value; if(t.id==="oPray") O.pray=t.checked; if(t.id==="oOff") O.off=+t.value});
+$("onbStep").addEventListener("change",function(e){var t=e.target; if(t.id==="oCountry"){O.country=t.value; if(O.stage===2&&O.step===1){O.uni=null; O.pid=""; O.uq=""; O.uniOther=false; renderOnb(); $("oCountry").focus()}} if(t.id==="oPray") O.pray=t.checked; if(t.id==="oOff") O.off=+t.value});
 $("onbStep").addEventListener("keydown",function(e){if(e.target.id==="oCustom"&&e.key==="Enter"){e.preventDefault(); $("oAdd").click()}});
-$("onbBack").onclick=function(){if(O.step>0){O.step--; renderOnb()}};
+$("onbBack").onclick=function(){if(O.step>onbSteps()[0]){O.step--; renderOnb()}};
 $("onbX").onclick=function(){$("onb").hidden=true; if(location.hash==="#start") history.replaceState(null,"",location.pathname+location.search); go()};
 $("onbDemo").onclick=function(){
   loadDemo(); state.onboarded=true; state.profile=Object.assign(state.profile||{},{name:O.name}); save(); renderForm(); build(true);
@@ -182,7 +317,19 @@ $("onbDemo").onclick=function(){
 };
 $("onbNext").onclick=function(){
   var o=L().onb;
+  var l=L();
   if(O.step===0&&O.stage<0){onbErr(state.lang==="en"?"Choose your stage.":"اختر مرحلتك."); return}
+  if(O.step===1&&O.stage===2){
+    if(!O.uni&&!(O.uniOther&&O.uniName.trim())){onbErr(l.eUni); return}
+    if(!O.pid&&!O.major.trim()){onbErr(l.eMaj); return}
+  }
+  if(O.mode==="uni"){
+    if(O.step===1&&onbPlanOn()){O.step=2; renderOnb(); return}
+    onbSaveUni(); save(); $("onb").hidden=true;
+    if(location.hash==="#stats") go(); else location.hash="stats";
+    toast(l.onbSaved); setTimeout(function(){var g=$("gradSec"); if(g&&!g.hidden) g.scrollIntoView({behavior:"smooth",block:"start"})},120);
+    return;
+  }
   if(O.step===2&&!O.picks.length){onbErr(o.eSubs); return}
   if(O.step===3){
     var t=today(), bad=O.picks.some(function(n){var d=O.dates[n]; if(!d||!d.date) return true; var x=diffDays(t,parse(d.date)); return isNaN(x)||x<1||x>120});
@@ -194,18 +341,29 @@ $("onbNext").onclick=function(){
 function finishOnb(){
   var l=L();
   state.profile={name:O.name.trim(),stage:O.stage,country:O.country,branch:O.branch,major:O.major.trim(),pray:O.pray,time:O.time};
+  if(O.stage===2) onbSaveUni();
   state.subjects=[]; state.done={}; state.bank={}; state.demo=false;
   state.cards=state.cards.filter(function(c){return !c.demo});
   O.picks.forEach(function(n){var d=O.dates[n]; addSubject({name:n,date:d.date,diff:d.diff,ready:0,ch:6})});
   state.hours=O.hours; state.off=O.off; state.onboarded=true; state.gpa.rows=[];
-  state.tutor=Object.assign(state.tutor||{},{level:O.stage===2?"uni":"school",major:O.stage===2?O.major.trim():"",course:O.picks[0]||""});
+  state.tutor=Object.assign(state.tutor||{},{level:O.stage===2?"uni":"school",major:O.stage===2?(state.profile.major||""):"",course:O.picks[0]||""});
   save(); renderForm(); build(true);
   $("onb").hidden=true; location.hash="today"; renderAll(); celebrate();
   showModal("owl",l.onb.done,l.onb.doneText);
 }
 
 /* ================= TODAY EXTRAS: greeting, hijri, prayer, exam eve ================= */
+function renderUniNudge(){
+  var box=$("uniNudge"), l=L(), show=IS_WEB&&state.onboarded&&!state.demo&&isUniStudent()&&!(state.uni&&state.uni.dom)&&!state.uniNudgeOff;
+  box.hidden=!show; if(!show) return;
+  box.innerHTML='<div style="flex:1 1 260px"><b>'+esc(l.uniNudgeH)+'</b><p style="margin:4px 0 0">'+esc(l.uniNudgeP)+'</p></div><div class="actions"><button class="btn sm primary" type="button" data-nudge="go">'+esc(l.uniNudgeBtn)+'</button><button class="btn sm ghost" type="button" data-nudge="later">'+esc(l.uniNudgeLater)+'</button></div>';
+}
+document.addEventListener("click",function(e){
+  var b=e.target.closest("[data-nudge]"); if(!b) return;
+  if(b.dataset.nudge==="go") openOnb("uni"); else{state.uniNudgeOff=true; save(); renderUniNudge()}
+});
 function renderTodayExtras(){
+  renderUniNudge();
   var l=L(), p=state.profile||{}, h=new Date().getHours(), g=l.greet[h<12?0:h<21?1:2];
   $("greet").textContent=(p.name?l.greetName(g,p.name):g)+(state.lang==="en"?" · ":" · ")+dayFmt(today());
   $("hijri").textContent=hijri(new Date());
@@ -238,6 +396,7 @@ function renderProfile(){
     '<div><label for="pName">'+esc(l.profName)+'</label><input type="text" id="pName" value="'+esc(p.name||"")+'" autocomplete="given-name"></div>'+
     '<div><label for="pCountry">'+esc(l.profCountry)+'</label><select id="pCountry">'+COUNTRIES.map(function(c){return '<option value="'+c[0]+'"'+(c[0]===(p.country||"JO")?" selected":"")+'>'+esc(cName(c))+'</option>'}).join("")+'</select></div>'+
     '<div><span class="lab">'+esc(l.profTime)+'</span><div class="seg">'+l.onb.times.map(function(x,i){return '<button type="button" data-pt="'+i+'" aria-pressed="'+(i===(p.time==null?1:p.time))+'">'+esc(x)+'</button>'}).join("")+'</div></div></div>'+
+    (IS_WEB&&isUniStudent()?'<div class="chosen" style="margin-top:14px"><div><span class="soft small">'+esc(l.profUni)+'</span><b class="rtl">'+esc((p.uniName||(state.uni&&state.uni.uname))?(p.uniName||state.uni.uname)+(p.major?" · "+p.major:""):l.profUniNone)+'</b></div><button class="btn sm ghost" type="button" data-u2="uni">'+esc(l.onbChange)+'</button></div>':'')+
     '<div class="row c" style="margin-top:14px;justify-content:space-between"><label class="row c" style="gap:10px;margin:0;color:var(--ink)"><input type="checkbox" id="pPray"'+(p.pray?" checked":"")+' style="width:20px;height:20px;accent-color:var(--ink)">'+esc(l.profPray)+'</label><button class="btn sm ghost" type="button" id="pRedo">'+esc(l.profRedo)+'</button></div>';
 }
 document.addEventListener("input",function(e){
@@ -252,5 +411,6 @@ document.addEventListener("change",function(e){
 document.addEventListener("click",function(e){
   var b=e.target.closest("[data-pt]"); if(b){state.profile=state.profile||{}; state.profile.time=+b.dataset.pt; save(); qa("[data-pt]").forEach(function(x){x.setAttribute("aria-pressed",String(x===b))}); return}
   if(e.target.id==="pRedo") openOnb();
+  if(e.target.closest("[data-u2]")) openOnb("uni");
 });
 </script>

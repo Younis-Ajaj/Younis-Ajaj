@@ -28,7 +28,19 @@ function sse(text) {
     ev('message_stop', { type: 'message_stop' });
 }
 (async () => {
-  const srv = http.createServer((q, r) => { let f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0])); if (f.endsWith('/')) f += 'index.html'; fs.readFile(f, (e, d) => { if (e) { r.writeHead(404); r.end(); return } r.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }); r.end(d) }) }).listen(8770);
+  const FAKE_AI = fs.readFileSync(path.join(__dirname, 'fake-ai-worker.js'));
+  let swBumped = false;
+  const srv = http.createServer((q, r) => {
+    const u = decodeURIComponent(q.url.split('?')[0]);
+    if (u === '/__bump') { swBumped = true; r.writeHead(204); r.end(); return }
+    if (u === '/js/ai-worker.js') { r.writeHead(200, { 'Content-Type': 'text/javascript' }); r.end(FAKE_AI); return }
+    let f = path.join(ROOT, u); if (f.endsWith('/')) f += 'index.html';
+    fs.readFile(f, (e, d) => {
+      if (e) { r.writeHead(404); r.end(); return }
+      if (u === '/sw.js' && swBumped) d = Buffer.from(d.toString().replace(/const CACHE="younis-[0-9a-f]+"/, 'const CACHE="younis-bumped"'));
+      r.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }); r.end(d);
+    });
+  }).listen(8770);
   const URL0 = 'http://localhost:8770/';
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: 'America/New_York', acceptDownloads: true });
@@ -69,16 +81,34 @@ function sse(text) {
   await p.click('.lhero [data-go-app]');
   await p.click('#onbNext'); check('onboarding requires a stage', await p.isVisible('#onbErr'));
   await p.fill('#oName', 'سارة'); await p.click('[data-of="stage"][data-ov="2"]'); await p.click('#onbNext');
-  await p.fill('#oMajor', 'علم البيانات'); await p.check('#oPray'); await p.click('#onbNext');
+  await p.waitForSelector('#oUniQ'); await p.selectOption('#oCountry', 'JO'); await p.waitForTimeout(400);
+  await p.click('#onbNext'); check('onboarding requires a university', await p.isVisible('#onbErr') && (await p.textContent('#onbErr')).includes('جامعتك'));
+  await p.fill('#oUniQ', 'ahliyya'); await p.waitForTimeout(600);
+  check('university search inside onboarding finds AAU, marked verified', await p.isVisible('#oUniList .vtag'));
+  await p.click('#oUniList button'); await p.waitForSelector('[data-ou="prog"]', { timeout: 5000 }).catch(() => { });
+  const nMaj = (await p.$$('[data-ou="prog"]')).length, chosenTxt = await p.textContent('.chosen');
+  check('picking the university lists its own majors', nMaj >= 10 && /عم+ّ?ان الأهلية/.test(chosenTxt), nMaj + ' / ' + chosenTxt);
+  await p.click('#onbNext'); check('onboarding requires a major', (await p.textContent('#onbErr')).includes('تخصصك'));
+  await p.fill('#oMajQ', 'Data Science'); await p.waitForTimeout(500);
+  await p.click('[data-ou="prog"]'); await p.waitForTimeout(300);
+  await p.check('#oPray'); await p.click('#onbNext'); await p.waitForTimeout(900);
+  const planChips = (await p.$$('[data-pc]')).length;
+  check('courses step shows the official plan of the chosen major (remedial left out)', planChips === 59, 'chips=' + planChips);
   await p.click('#onbNext'); check('onboarding requires a course', await p.isVisible('#onbErr'));
-  for (const n of ['تعلّم الآلة', 'قواعد البيانات']) await p.click('[data-pick="' + n + '"]');
+  await p.fill('#oPlanQ', 'Big Data'); await p.waitForTimeout(400);
+  check('searching the plan filters its courses', (await p.$$('[data-pc]')).length === 1);
+  await p.click('[data-pc="03007306"]'); await p.fill('#oPlanQ', ''); await p.waitForTimeout(400);
+  await p.click('[data-pc="01006146"]');
   await p.fill('#oCustom', 'مادة خاصة'); await p.click('#oAdd');
-  check('custom course added', (await p.$$('[data-pick][aria-pressed="true"]')).length === 3);
+  check('custom course added', (await p.$$('[data-pc][aria-pressed="true"], [data-pick][aria-pressed="true"]')).length === 3);
   await p.click('#onbNext'); await p.click('#onbNext'); check('onboarding requires dates', await p.isVisible('#onbErr'));
   for (const q of await p.$$('[data-oq][data-days="14"]')) await q.click();
   await p.click('#onbNext'); await p.fill('#oHours', '5').catch(() => { }); await p.click('#onbNext'); await p.waitForTimeout(1200);
   await D();
   check('plan built and Today shown', await p.isVisible('#v-today') && (await p.$$('#todayList .block')).length > 0);
+  const uniSaved = await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('studyplan.v1')); return s.uni.dom + '|' + s.uni.pid + '|' + Object.keys(s.uni.st).filter(k => s.uni.st[k] === 'n').sort().join(',') + '|' + s.profile.major });
+  check("onboarding saves university, major and this semester's courses", uniSaved === 'ammanu.edu.jo|data-science-and-artificial-intelligence|01006146,03007306|علم البيانات و الذكاء الاصطناعي', uniSaved);
+  check('no "My university" page in the navigation', !(await p.$$eval('#sideNav a', as => as.map(a => a.dataset.v))).includes('uni'));
   check('greeting uses the name', (await p.textContent('#greet')).includes('سارة'));
   check('prayer card shown', await p.isVisible('#prayBox'));
   const fajr = await p.textContent('#prayBox .prayrow div >> nth=0'); check('Amman Fajr shows in Amman morning time on a New York device', /[0-9]:[0-9]{2}\s*ص/.test(fajr), fajr);
@@ -114,17 +144,15 @@ function sse(text) {
   const subNames = await p.evaluate(() => JSON.parse(localStorage.getItem('studyplan.v1')).subjects.map(s => s.name + '@' + s.date).join(' | '));
   check('imported exams added to the plan', /الشبكات@2027-01-12/.test(subNames) && /Physics@2027-01-15/.test(subNames), subNames);
   await D();
-  // chat, basic mode
+  // chat on the free on-device model (no key)
   await p.evaluate(() => location.hash = 'chat'); await p.waitForTimeout(400);
-  check('chat shows basic mode without a key', (await p.textContent('#chatMode')).includes('الأساسي'));
-  await p.click('#chatSug button >> nth=0'); await p.waitForTimeout(300);
-  const todayReply = await p.textContent('#chatLog .msg.bot >> nth=-1');
-  check('chat answers "what to study today" from the plan', /جلسات|أنجزت/.test(todayReply), todayReply.slice(0, 60));
-  await p.fill('#chatIn', 'متى امتحاني القادم؟'); await p.press('#chatIn', 'Enter'); await p.waitForTimeout(300);
-  check('chat lists upcoming exams', (await p.textContent('#chatLog .msg.bot >> nth=-1')).includes('امتحاناتك'));
-  await p.fill('#chatIn', 'كيف أستخدم البطاقات؟'); await p.click('#chatSend'); await p.waitForTimeout(300);
-  check('chat explains a tool with a formatted answer', (await p.$$('#chatLog .msg.bot >> nth=-1 >> h4')).length === 1 && (await p.$$('#chatLog .msg.bot >> nth=-1 >> li')).length >= 3);
-  await p.fill('#chatIn', '<img src=x onerror=alert(1)>'); await p.click('#chatSend'); await p.waitForTimeout(300);
+  check('chat runs on the free AI without a key', (await p.textContent('#chatMode')).includes('مجاني'));
+  await p.fill('#chatIn', 'اشرح لي القيمة الاحتمالية'); await p.click('#chatSend'); await p.waitForTimeout(250);
+  check('first question shows the one-time model download with progress', await p.isVisible('#laiBar') && /%/.test(await p.textContent('#laiBar')), await p.textContent('#laiBar'));
+  await p.waitForTimeout(1500);
+  check("chat streams the free model's answer", (await p.textContent('#chatLog .msg.bot >> nth=-1')).includes('النموذج المجاني'));
+  check('download bar hides when the model is ready', !(await p.isVisible('#laiBar')));
+  await p.fill('#chatIn', '<img src=x onerror=alert(1)>'); await p.click('#chatSend'); await p.waitForTimeout(600);
   check('chat escapes HTML from the user', (await p.$$('#chatLog img')).length === 0);
   await D();
   // 5. review cards
@@ -132,25 +160,37 @@ function sse(text) {
   await p.fill('#cQ', 'ما H0؟'); await p.fill('#cA', 'فرضية العدم'); await p.click('#cAdd');
   await D(); await p.click('#cStart'); await p.click('#cFlash'); await p.click('#cYes'); await p.waitForTimeout(300); await D();
   const card = await p.evaluate(() => JSON.parse(localStorage.getItem('studyplan.v1')).cards.slice(-1)[0]);
-  check('spaced repetition moves a known card to box 1, due tomorrow', card.box === 1 && card.due > new Date().toISOString().slice(0, 10), JSON.stringify({ box: card.box, due: card.due }));
+  const pageToday = await p.evaluate(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') });
+  check('spaced repetition moves a known card to box 1, due tomorrow', card.box === 1 && card.due > pageToday, JSON.stringify({ box: card.box, due: card.due, today: pageToday }));
   await D();
-  // 6. basic tutor (no key)
+  // 6. the AI tutor is on for free (no key)
   await p.evaluate(() => location.hash = 'tutor'); await p.waitForTimeout(300);
-  check('AI-only tools hidden without a key', !(await p.isVisible('[data-mode="map"]')));
-  check('key box shown on the website', await p.isVisible('#aiKeyBox'));
-  await p.fill('#tNotes', LONG); await p.click('[data-mode="summary"]'); await p.waitForTimeout(300);
-  check('basic summary works', (await p.textContent('#tutorOut')).length > 100);
-  await p.click('[data-mode="quiz"]'); await p.waitForTimeout(300);
-  const nq = (await p.$$('#quiz .q')).length; check('basic quiz has questions', nq >= 3, 'n=' + nq);
+  check('AI tools available without a key', await p.isVisible('[data-mode="map"]'));
+  check('AI box says the free model is on and ready on this device', (await p.textContent('#aiKeyBox')).includes('مفعّل مجاناً') && (await p.textContent('#aiKeyBox')).includes('جاهز على جهازك'), (await p.textContent('#aiKeyBox')).slice(0, 120));
+  await p.fill('#tNotes', LONG); await p.fill('#tCourse', 'إحصاء'); await p.fill('#tTopic', 'اختبار الفرضيات');
+  await p.click('[data-mode="explain"]'); await p.waitForTimeout(900);
+  check('explain answers from the free model', (await p.textContent('#tutorOut')).includes('النموذج المجاني'));
+  await p.click('[data-mode="quiz"]'); await p.waitForTimeout(900);
+  const nq = (await p.$$('#quiz .q')).length; check('free model writes a quiz (JSON read from a fenced reply)', nq === 2, 'n=' + nq);
   await p.click('#gradeBtn'); await p.waitForTimeout(300); await D();
   check('unanswered quiz fills the mistake notebook', (await p.evaluate(() => JSON.parse(localStorage.getItem('studyplan.v1')).mistakes.length)) >= nq);
+  await p.click('[data-mode="map"]'); await p.waitForTimeout(900); await D();
+  check('free model draws a mind map', (await p.$$('#tutorExtra .mapnode')).length >= 8);
+  await p.evaluate(() => location.hash = 'lens'); await p.waitForTimeout(400);
+  const small = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 900; c.height = 500; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 900, 500); x.fillStyle = '#123'; x.font = '60px serif'; x.fillText('F = m × a', 100, 250); return c.toDataURL('image/png').split(',')[1] });
+  const smallFile = path.join(require('os').tmpdir(), 'younis-small.png'); fs.writeFileSync(smallFile, Buffer.from(small, 'base64'));
+  check('lens needs no key with the free model', !(await p.isVisible('#lensKey')));
+  await p.setInputFiles('#imgFile', smallFile); await p.waitForTimeout(800); await p.click('#lensGo'); await p.waitForTimeout(1200);
+  check('lens sends the photo to the free model and shows its answer', (await p.textContent('#lensOut')).includes('[صور: 1]'), (await p.textContent('#lensOut')).slice(0, 80));
+  await p.click('#imgThumbs [data-rm="0"]');
+  await p.evaluate(() => location.hash = 'tutor'); await p.waitForTimeout(300);
   await D();
-  // 7. AI with own key (mocked API)
+  // 7. optional: the student's own Claude key (mocked API)
+  await p.click('.aiMore summary'); await p.waitForTimeout(150);
   await p.fill('#aiKey', 'bad'); await p.click('#aiSave'); await p.waitForTimeout(200);
   check('bad key format rejected', !(await p.isVisible('#aiTest')));
   await p.fill('#aiKey', 'sk-ant-test-0000000000000000000000000000'); await p.click('#aiSave'); await p.waitForTimeout(1500); await D();
   check('key activates the AI tutor', await p.isVisible('[data-mode="map"]') && await p.isVisible('#aiTest'));
-  await p.fill('#tCourse', 'إحصاء'); await p.fill('#tTopic', 'اختبار الفرضيات');
   await p.click('[data-mode="explain"]'); await p.waitForTimeout(1500); await D();
   check('explain streams the AI answer', (await p.textContent('#tutorOut')).includes('شرح تجريبي'));
   check('request sends the key with the browser-access header', !!lastApiHeaders && lastApiHeaders['authorization'] === 'Bearer sk-ant-test-0000000000000000000000000000' && lastApiHeaders['anthropic-dangerous-direct-browser-access'] === 'true', lastApiHeaders ? Object.keys(lastApiHeaders).join(',') : 'none');
@@ -216,33 +256,27 @@ function sse(text) {
   check('translation downloads as a real Word file', docx.suggestedFilename().endsWith('.docx') && zbuf.slice(0, 2).toString() === 'PK' && zbuf.includes(Buffer.from('word/document.xml')));
 
   await D();
-  // 7c. My university: verified catalog (AAU) -> major -> tracker
-  await p.evaluate(() => location.hash = 'uni'); await p.waitForTimeout(800);
-  await p.selectOption('#uniCountry', 'JO'); await p.waitForTimeout(500);
-  await p.fill('#uniSearch', 'ahliyya'); await p.waitForTimeout(300);
-  check('university search finds AAU and marks it verified', await p.isVisible('#uniList .vtag'));
-  await p.click('#uniList button'); await p.waitForTimeout(800);
-  const nProg = (await p.$$('[data-u="prog"]')).length;
-  check('verified catalog lists only this university\'s majors', nProg >= 40, 'programs=' + nProg);
-  await p.fill('#majSearch', 'Data Science'); await p.waitForTimeout(700);
-  await p.click('[data-u="prog"]'); await p.waitForTimeout(800);
-  const crs = (await p.$$('.crs li')).length;
-  check('major shows its own study plan courses', crs >= 55, 'courses=' + crs);
-  const pct0 = await p.textContent('.bigpct');
+  // 7c. Road to graduation in Progress (the university was picked during onboarding)
+  await p.evaluate(() => location.hash = 'stats'); await p.waitForTimeout(900);
+  check('Progress shows the road to graduation for the chosen major', await p.isVisible('#gradSec') && await p.isVisible('.bigpct') && (await p.$$('.crs li')).length >= 55, 'courses=' + (await p.$$('.crs li')).length);
+  check("courses picked in onboarding are marked 'taking now'", (await p.$$('.crs li.now')).length === 2);
   await p.click('[data-u="st"][data-c="01006145"][data-v="d"]'); await p.waitForTimeout(400);
   check('passing a 3-hour course adds 3 hours', (await p.textContent('.grad')).includes('3 من 132'), (await p.textContent('.grad p')).slice(0, 60));
-  check('its dependent course becomes available next semester', (await p.textContent('.nextlist')).includes('البرمجة') || (await p.textContent('.nextlist')).includes('Programming'));
-  await p.click('[data-u="st"][data-c="01006146"][data-v="n"]'); await p.waitForTimeout(300);
-  await p.click('[data-u="toplan"]'); await p.waitForTimeout(300);
-  const subs = await p.evaluate(() => JSON.parse(localStorage.getItem('studyplan.v1')).subjects.map(s => s.name));
-  check('courses I take now go into my study plan', subs.some(n => /برمجة|Programming/.test(n)), subs.join(','));
-  // AI search path for a university without a verified plan, limited to its own domain
-  await p.click('[data-u="chuni"]'); await p.waitForTimeout(600);
-  await p.fill('#uniSearch', 'University of Jordan'); await p.waitForTimeout(300);
-  check('search ranks the exact name first', (await p.textContent('#uniList button')).includes('University of Jordan') && !(await p.textContent('#uniList button')).includes('Science'), await p.textContent('#uniList button'));
-  await p.click('#uniList button'); await p.waitForTimeout(600);
+  const nextTxt = await p.textContent('.grad .sheet.pink');
+  check("its dependent course (already 'taking now') is listed under this semester, not offered again", nextTxt.includes('مقدمة في البرمجة') && (await p.$$eval('.grad .nextlist >> nth=0 >> li', ls => ls.map(l => l.textContent))).every(t => !t.includes('مقدمة في البرمجة')));
+  await p.evaluate(() => location.hash = 'uni'); await p.waitForTimeout(500);
+  check('old #uni links open the tracker in Progress', (await p.evaluate(() => location.hash)) === '#stats' && await p.isVisible('#gradSec'));
+  // a university without a verified plan: pick it in the onboarding sheet, then search its own site (Claude key)
+  await p.click('[data-u="chuni"]'); await p.waitForTimeout(500);
+  check('"change" opens the university step of onboarding, not a separate page', await p.isVisible('#onb') && await p.isVisible('.chosen') && !(await p.isVisible('#oName')));
+  await p.click('[data-ou="chuni"]'); await p.waitForTimeout(300);
+  await p.fill('#oUniQ', 'University of Jordan'); await p.waitForTimeout(600);
+  check('search ranks the exact name first', (await p.textContent('#oUniList button')).includes('University of Jordan') && !(await p.textContent('#oUniList button')).includes('Science'), await p.textContent('#oUniList button'));
+  await p.click('#oUniList button'); await p.waitForTimeout(400);
+  await p.fill('#oMajor', 'علم الحاسوب'); await p.click('#onbNext'); await p.waitForTimeout(900);
+  check('saving returns to Progress with the new university', !(await p.isVisible('#onb')) && (await p.evaluate(() => location.hash)) === '#stats' && (await p.evaluate(() => JSON.parse(localStorage.getItem('studyplan.v1')).uni.dom)) === 'ju.edu.jo');
   await p.click('[data-u="aiprogs"]'); await p.waitForTimeout(1500);
-  check('AI search is restricted to the university\'s domain', !!lastSearch && lastSearch.tools[0].allowed_domains[0] === 'ju.edu.jo', lastSearch ? JSON.stringify(lastSearch.tools[0]) : 'none');
+  check("AI search is restricted to the university's domain", !!lastSearch && lastSearch.tools[0].allowed_domains[0] === 'ju.edu.jo', lastSearch ? JSON.stringify(lastSearch.tools[0]) : 'none');
   check('AI-found majors listed with sources', (await p.$$('[data-u="aiprog"]')).length === 2 && await p.isVisible('.srcline a'));
   await p.click('[data-u="aiprog"]'); await p.waitForTimeout(1500);
   check('AI-found plan shows courses, tagged for checking', (await p.$$('.crs li')).length === 4 && await p.isVisible('.vtag.ai'));
@@ -282,6 +316,9 @@ function sse(text) {
   await p.evaluate(() => location.hash = 'stats'); await p.waitForTimeout(300);
   await p.click('#wipeBtn'); await p.click('#wipeYes'); await p.waitForTimeout(400);
   check('erase removes the saved key', !(await p.evaluate(() => (sessionStorage.getItem('younis.ak') || '') + (localStorage.getItem('younis.ak') || ''))));
+  await p.evaluate(() => location.hash = 'tutor'); await p.waitForTimeout(300);
+  check('after erasing, the free on-device AI is back on', (await p.textContent('#aiKeyBox')).includes('مفعّل مجاناً'));
+  await p.evaluate(() => location.hash = 'stats'); await p.waitForTimeout(200);
   check('no console errors', errs.length === 0, errs.slice(0, 3).join(' | '));
   check('no CSP violations', csp.length === 0, csp.slice(0, 2).join(' | '));
   check('mocked API was called', apiCalls >= 8, 'calls=' + apiCalls);
@@ -304,20 +341,78 @@ function sse(text) {
   await m.goto(URL0); await m.waitForTimeout(800);
   for (const lang of ['ar', 'en']) {
     await m.evaluate(l => { const s = JSON.parse(localStorage.getItem('studyplan.v1') || '{}'); s.lang = l; s.onboarded = true; localStorage.setItem('studyplan.v1', JSON.stringify(s)) }, lang);
-    for (const v of ['welcome', 'today', 'chat', 'lens', 'plan', 'focus', 'tutor', 'review', 'uni', 'stats', 'grades']) { await m.goto(URL0 + '#' + v); await m.waitForTimeout(350); const w = await m.evaluate(() => document.documentElement.scrollWidth); if (w > 375) over.push(lang + ':' + v + '=' + w + ' ' + await m.evaluate(() => [...document.querySelectorAll('body *')].filter(e => { const b = e.getBoundingClientRect(); return b.width && (b.right > 375.5 || b.left < -0.5) }).slice(0, 4).map(e => e.tagName + '#' + e.id + '.' + String(e.className).slice(0, 30) + '[' + Math.round(e.getBoundingClientRect().left) + ',' + Math.round(e.getBoundingClientRect().right) + ']').join('|'))) }
+    for (const v of ['welcome', 'today', 'chat', 'lens', 'plan', 'focus', 'tutor', 'review', 'stats', 'grades']) { await m.goto(URL0 + '#' + v); await m.waitForTimeout(350); const w = await m.evaluate(() => document.documentElement.scrollWidth); if (w > 375) over.push(lang + ':' + v + '=' + w + ' ' + await m.evaluate(() => [...document.querySelectorAll('body *')].filter(e => { const b = e.getBoundingClientRect(); return b.width && (b.right > 375.5 || b.left < -0.5) }).slice(0, 4).map(e => e.tagName + '#' + e.id + '.' + String(e.className).slice(0, 30) + '[' + Math.round(e.getBoundingClientRect().left) + ',' + Math.round(e.getBoundingClientRect().right) + ']').join('|'))) }
   }
   check('no horizontal overflow at 375px', over.length === 0, over.join(', '));
 
   await D();
+  // 13b. a returning university student (from before this update) is invited to add their university
+  const rctx = await b.newContext({ viewport: { width: 1280, height: 900 } }); const r = await rctx.newPage(); const rErr = [];
+  r.on('pageerror', e => rErr.push(e.message));
+  await r.goto(URL0); await r.waitForTimeout(400);
+  await r.evaluate(() => localStorage.setItem('studyplan.v1', JSON.stringify({ lang: 'ar', onboarded: true, built: false, subjects: [{ id: 1, name: 'الإحصاء', date: '', diff: 1, ready: 0, ch: 6 }], profile: { name: 'أحمد', stage: 2, country: 'JO', major: 'علم البيانات' }, tutor: { level: 'uni' } })));
+  await r.goto(URL0 + '#today'); await r.reload(); await r.waitForTimeout(900);
+  check('returning university student sees the new "add your university" card on Today', await r.isVisible('#uniNudge') && (await r.textContent('#uniNudge')).includes('جامعتك'));
+  await r.click('[data-nudge="go"]'); await r.waitForTimeout(500);
+  check('the card opens only the university step (no name, no stage)', await r.isVisible('#oUniQ') && !(await r.isVisible('#oName')) && !(await r.isVisible('#onbDemo')));
+  await r.fill('#oUniQ', 'ahliyya'); await r.waitForTimeout(600); await r.click('#oUniList button'); await r.waitForTimeout(500);
+  await r.fill('#oMajQ', 'Data Science'); await r.waitForTimeout(500); await r.click('[data-ou="prog"]'); await r.click('#onbNext'); await r.waitForTimeout(900);
+  check('then the courses of the official plan', (await r.$$('[data-pc]')).length === 59);
+  await r.click('[data-pc="03007306"]'); await r.click('#onbNext'); await r.waitForTimeout(1000);
+  const rs = await r.evaluate(() => JSON.parse(localStorage.getItem('studyplan.v1')));
+  check("saving keeps the student's existing courses and marks the new one", rs.subjects.length === 1 && rs.subjects[0].name === 'الإحصاء' && rs.uni.st['03007306'] === 'n' && rs.uni.pid === 'data-science-and-artificial-intelligence');
+  check('and opens the road to graduation in Progress', (await r.evaluate(() => location.hash)) === '#stats' && await r.isVisible('.bigpct'));
+  await r.goto(URL0 + '#today'); await r.waitForTimeout(400);
+  check('the card does not come back once the university is set', !(await r.isVisible('#uniNudge')));
+  check('no errors for the returning student', rErr.length === 0, rErr.slice(0, 2).join(' | '));
+  await rctx.close();
+
+  // 13c. a browser that cannot run the model still gets the basic tools and can add a key
+  const nctx = await b.newContext({ viewport: { width: 1280, height: 900 } }); await nctx.addInitScript(() => { Object.defineProperty(window, 'Worker', { value: undefined, configurable: true }) });
+  const n = await nctx.newPage(); const nErr = []; n.on('pageerror', e => nErr.push(e.message));
+  await n.goto(URL0); await n.waitForTimeout(400);
+  await n.evaluate(() => localStorage.setItem('studyplan.v1', JSON.stringify({ lang: 'ar', onboarded: true, subjects: [{ id: 1, name: 'الإحصاء', date: '2099-01-01', diff: 1, ready: 0, ch: 6 }], hours: 4, off: -1, done: {}, built: false, scores: [] })));
+  await n.goto(URL0 + '#chat'); await n.reload(); await n.waitForTimeout(800);
+  check('unsupported browser: chat falls back to basic mode', (await n.textContent('#chatMode')).includes('الأساسي'));
+  await n.fill('#chatIn', 'كيف أستخدم البطاقات؟'); await n.click('#chatSend'); await n.waitForTimeout(300);
+  check('unsupported browser: chat explains a tool with a formatted answer', (await n.$$('#chatLog .msg.bot >> nth=-1 >> h4')).length === 1 && (await n.$$('#chatLog .msg.bot >> nth=-1 >> li')).length >= 3);
+  await n.goto(URL0 + '#tutor'); await n.waitForTimeout(400);
+  check('unsupported browser: AI box explains and offers the optional key', (await n.textContent('#aiKeyBox')).includes('لا يدعم') && await n.isVisible('#aiKey'));
+  await n.fill('#tNotes', LONG); await n.click('[data-mode="summary"]'); await n.waitForTimeout(300);
+  check('unsupported browser: basic summary works', (await n.textContent('#tutorOut')).length > 100);
+  await n.click('[data-mode="quiz"]'); await n.waitForTimeout(300);
+  check('unsupported browser: basic quiz has questions', (await n.$$('#quiz .q')).length >= 3);
+  check('unsupported browser: no errors', nErr.length === 0, nErr.slice(0, 2).join(' | '));
+  await nctx.close();
+
+  // 13d. service worker: cross-origin isolation for multi-threaded AI, and updates never delete the downloaded model
+  const sctx = await b.newContext({ viewport: { width: 1280, height: 900 } }); const sp = await sctx.newPage(); const sErr = [];
+  sp.on('pageerror', e => sErr.push(e.message)); sp.on('console', m => { if (m.type() === 'error') sErr.push(m.text()) });
+  await sp.goto(URL0); await sp.evaluate(() => navigator.serviceWorker.ready); await sp.reload(); await sp.waitForTimeout(800);
+  check('controlled page is cross-origin isolated (threads for the CPU model)', await sp.evaluate(() => crossOriginIsolated === true && !!navigator.serviceWorker.controller));
+  await sp.evaluate(() => caches.open('transformers-cache').then(c => c.put('https://huggingface.co/x/decoder_model_merged_q4.onnx', new Response('model'))));
+  const before = await sp.evaluate(() => caches.keys());
+  await fetch(URL0 + '__bump');
+  await sp.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); await new Promise(ok => { if (r.installing || r.waiting) navigator.serviceWorker.addEventListener('controllerchange', ok, { once: true }); else ok(); setTimeout(ok, 4000) }) });
+  const after = await sp.evaluate(async () => { for (let i = 0; i < 50; i++) { const k = await caches.keys(); if (k.includes('younis-bumped') && !k.some(x => /^younis-[0-9a-f]{10}$/.test(x))) return k; await new Promise(r => setTimeout(r, 200)) } return caches.keys() });
+  check('a new version replaces our cache but keeps the downloaded model', after.includes('transformers-cache') && after.includes('younis-bumped') && !after.some(k => before.includes(k) && /^younis-[0-9a-f]{10}$/.test(k)), before.join(',') + ' -> ' + after.join(','));
+  check('no errors with the service worker in control', sErr.length === 0, sErr.slice(0, 2).join(' | '));
+  await sctx.close();
+
   // 14. accessibility (axe) on landing and app views
   const actx = await b.newContext({ bypassCSP: true, viewport: { width: 1280, height: 900 } }); const a = await actx.newPage();
   await a.goto(URL0); await a.waitForTimeout(800); const axeOut = [];
-  for (const v of ['welcome', 'today', 'chat', 'lens', 'plan', 'focus', 'tutor', 'review', 'uni', 'stats', 'grades']) {
+  for (const v of ['welcome', 'today', 'chat', 'lens', 'plan', 'focus', 'tutor', 'review', 'stats', 'grades']) {
     if (v === 'today') await a.evaluate(() => { const s = JSON.parse(localStorage.getItem('studyplan.v1') || '{}'); s.onboarded = true; localStorage.setItem('studyplan.v1', JSON.stringify(s)) });
     await a.goto(URL0 + '#' + v); await a.waitForTimeout(500);
     const r = await a.evaluate(AXE + ';axe.run(document,{resultTypes:["violations"]}).then(r=>r.violations.filter(v=>v.impact==="serious"||v.impact==="critical").map(v=>v.id+"("+v.nodes.length+")"))');
     if (r.length) axeOut.push(v + ': ' + r.join(','));
   }
+  await a.evaluate(() => { const s = JSON.parse(localStorage.getItem('studyplan.v1') || '{}'); s.onboarded = true; s.subjects = s.subjects || []; s.profile = { stage: 2 }; s.uni = {}; s.uniNudgeOff = false; localStorage.setItem('studyplan.v1', JSON.stringify(s)) });
+  await a.goto(URL0 + '#today'); await a.reload(); await a.waitForTimeout(600); await a.click('[data-nudge="go"]'); await a.waitForTimeout(900);
+  await a.fill('#oUniQ', 'ahliyya'); await a.waitForTimeout(500);
+  const ro = await a.evaluate(AXE + ';axe.run(document.getElementById("onb"),{resultTypes:["violations"]}).then(r=>r.violations.filter(v=>v.impact==="serious"||v.impact==="critical").map(v=>v.id+"("+v.nodes.length+")"))');
+  if (ro.length) axeOut.push('onboarding university step: ' + ro.join(','));
   check('no serious/critical accessibility issues', axeOut.length === 0, axeOut.join(' | '));
   await b.close(); srv.close();
   console.log(results.join('\n')); console.log('\n' + (results.length - failures) + '/' + results.length + ' passed');

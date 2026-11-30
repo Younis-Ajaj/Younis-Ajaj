@@ -1,5 +1,7 @@
 <script>
-/* ================= My university: country -> university -> major -> courses, and the graduation tracker ================= */
+/* ================= University data and the graduation tracker (shown in Progress) =================
+   The student picks country -> university -> major in onboarding (75-site.js). This file loads the data
+   and draws "Your road to graduation" in the Progress page. */
 /* Data layers, from most to least trusted:
    1. data/catalog/*.json  official study plans scraped from the university's own site (tools/fetch_aau.py)
    2. AI search            Claude + web search limited to the university's domain, with sources shown
@@ -16,15 +18,6 @@ function fold(s){return String(s||"").toLowerCase().normalize("NFKD").replace(/[
 function matches(hay,q){var h=fold(hay); return fold(q).split(" ").every(function(w){return !w||h.indexOf(w)>=0})}
 function safeUrl(u){return typeof u==="string"&&/^https:\/\/[^\s"<>]+$/.test(u)?u:""}
 function link(u,text){u=safeUrl(u); return u?'<a href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(text||u)+'</a>':esc(text||"")}
-/* Best first guess for the country: the device's time zone, then the browser's region, then Jordan. */
-var TZ_CC={"Asia/Amman":"JO","Asia/Riyadh":"SA","Asia/Dubai":"AE","Asia/Kuwait":"KW","Asia/Qatar":"QA","Asia/Bahrain":"BH","Asia/Muscat":"OM","Africa/Cairo":"EG","Asia/Baghdad":"IQ","Asia/Damascus":"SY","Asia/Beirut":"LB","Asia/Gaza":"PS","Asia/Hebron":"PS","Africa/Casablanca":"MA","Africa/Algiers":"DZ","Africa/Tunis":"TN","Africa/Tripoli":"LY","Africa/Khartoum":"SD","Asia/Aden":"YE","Europe/Istanbul":"TR","Asia/Kuala_Lumpur":"MY","Europe/London":"GB","Europe/Berlin":"DE","Europe/Paris":"FR"};
-function guessCountry(){
-  var has=function(c){return c&&uniIdx.some(function(x){return x[0]===c})}, tz="";
-  try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||""}catch(e){}
-  if(has(TZ_CC[tz])) return TZ_CC[tz];
-  var m=(navigator.language||"").match(/-([A-Za-z]{2})$/), r=m?m[1].toUpperCase():"";
-  return has(r)?r:"JO";
-}
 function loadIndexes(){
   if(uniIdx&&catIdx) return Promise.resolve();
   return Promise.all([getJSON("unis/index.json"),getJSON("catalog/index.json")]).then(function(r){uniIdx=r[0]; catIdx=r[1]});
@@ -33,52 +26,31 @@ function catFor(dom){return (catIdx||[]).filter(function(c){return c.dom===dom})
 function loadCountry(cc){return uniCountry[cc]?Promise.resolve(uniCountry[cc]):getJSON("unis/"+cc+".json").then(function(a){uniCountry[cc]=a; return a})}
 function loadCat(id){return catCache[id]?Promise.resolve(catCache[id]):getJSON("catalog/"+id+".json").then(function(c){catCache[id]=c; return c})}
 
-function stepsHtml(n){
-  var l=L();
-  return '<ol class="steps">'+l.uniSteps.map(function(s,i){return '<li class="'+(i<n?"done":i===n?"on":"")+'"><b>'+(i<n?"✓":i+1)+'</b>'+esc(s)+'</li>'}).join("")+'</ol>';
-}
 function busyHtml(){
   if(!uniBusyMsg) return "";
   return '<div class="banner" style="margin-bottom:14px"><p role="status">'+esc(uniBusyMsg)+'</p><button class="btn sm ghost" type="button" data-u="stop">'+esc(L().stop)+'</button></div>';
 }
+function isUniStudent(){var p=state.profile||{}; return p.stage===2||(p.stage==null&&!!state.onboarded&&(state.tutor||{}).level!=="school")}
 function renderUni(){
   var box=$("uniBody"), u=uniState(), l=L();
   if(!IS_WEB){box.innerHTML='<p class="banner">'+esc(l.uniWebOnly)+'</p>'; return Promise.resolve()}
   return loadIndexes().then(function(){
-    if(!u.dom) return renderUniPick();
+    if(!u.dom) return renderUniPrompt();
     if(!u.pid) return renderMajorPick();
     return renderTracker();
   }).catch(function(){box.innerHTML='<p class="error">'+esc(l.uniLoadFail)+'</p>'});
 }
-onRoute.uni=renderUni;
-
-/* ---------- step 1: country and university ---------- */
-function renderUniPick(){
-  var u=state.uni, l=L(), lang=state.lang==="en"?"en":"ar";
-  var cc=u.cc||guessCountry();
-  var countries=uniIdx.map(function(x){return {cc:x[0],n:x[1],name:regionName(x[0])}}).sort(function(a,b){return a.name.localeCompare(b.name,lang)});
-  $("uniBody").innerHTML=stepsHtml(0)+'<div class="sheet tape">'+
-    '<div class="row"><div class="field" style="flex:1 1 220px"><label for="uniCountry">'+esc(l.uniCountry)+'</label><select id="uniCountry">'+countries.map(function(c){return '<option value="'+esc(c.cc)+'"'+(c.cc===cc?" selected":"")+'>'+esc(c.name)+' ('+c.n+')</option>'}).join("")+'</select></div>'+
-    '<div class="field" style="flex:2 1 280px"><label for="uniSearch">'+esc(l.uniSearch)+'</label><input type="search" id="uniSearch" autocomplete="off" placeholder="'+esc(l.uniSearchP)+'" value="'+esc(uniQ)+'"></div></div>'+
-    '<ul class="pick" id="uniList" aria-label="'+esc(l.uniSearch)+'"></ul>'+
-    '<p class="soft small" style="margin:10px 0 0">'+esc(l.uniDataNote)+'</p></div>';
-  u.cc=cc; fillUniList();
+/* Progress page: the tracker appears for university students (or anyone who picked a university). */
+function renderGrad(){
+  var on=IS_WEB&&(isUniStudent()||!!(state.uni&&state.uni.dom));
+  $("gradSec").hidden=!on; if(on) renderUni();
 }
-function fillUniList(){
-  var l=L(), cc=state.uni.cc, list=$("uniList"); if(!list) return;
-  loadCountry(cc).then(function(arr){
-    if(state.uni.cc!==cc||!$("uniList")) return;
-    var rows=arr.map(function(x,i){var c=catFor(x[1]); return {i:i,name:x[0],dom:x[1],cat:c}}).filter(function(r){return matches(r.name+" "+r.dom+" "+(r.cat?r.cat.name.ar+" "+r.cat.name.en:""),uniQ)});
-    var phrase=fold(uniQ);
-    rows.forEach(function(r){var n=fold(r.name), at=phrase?n.indexOf(phrase):-1; r.score=(r.cat?4:0)+(at===0?2:0)+(at>=0?1:0)});
-    rows.sort(function(a,b){return (b.score-a.score)||(a.i-b.i)});
-    list.innerHTML=rows.length?rows.slice(0,300).map(function(r){
-      return '<li><button type="button" data-u="uni" data-i="'+r.i+'"><span><span class="rtl">'+esc(r.cat?loc(r.cat.name):r.name)+'</span><span class="sub">'+esc(r.cat&&state.lang!=="en"?r.name+" · "+r.dom:r.dom)+'</span></span>'+(r.cat?'<span class="vtag">✓ '+esc(l.uniVerified)+'</span>':'')+'</button></li>';
-    }).join(""):'<li class="empty">'+esc(l.uniNoMatch)+'</li>';
-  }).catch(function(){list.innerHTML='<li class="empty">'+esc(l.uniLoadFail)+'</li>'});
+function renderUniPrompt(){
+  var l=L(), p=state.profile||{};
+  $("uniBody").innerHTML='<div class="sheet tape mint"><p style="margin:0 0 12px">'+esc(p.uniName?p.uniName+(p.major?" · "+p.major:"")+" — ":"")+esc(l.gradPickP)+'</p><button class="btn primary sm" type="button" data-u="pickuni">'+esc(l.uniNudgeBtn)+'</button></div>';
 }
 
-/* ---------- step 2: the major ---------- */
+/* ---------- the major (kept here for universities without a verified catalog, and to change the plan) ---------- */
 function uniHeader(withMajor){
   var u=state.uni, l=L(), c=catFor(u.dom);
   return '<div class="uni-head"><div><h2>'+esc(c?loc(c.name):u.uname)+'</h2><p class="soft small">'+esc(regionName(u.cc))+' · <bdi>'+esc(u.dom)+'</bdi></p></div>'+
@@ -87,11 +59,11 @@ function uniHeader(withMajor){
 function renderMajorPick(){
   var u=state.uni, l=L(), c=catFor(u.dom), box=$("uniBody");
   if(c){
-    box.innerHTML=stepsHtml(1)+busyHtml()+'<div class="sheet tape mint">'+uniHeader(false)+'<p class="soft small" style="margin:6px 0 0">'+esc(l.uniLoading)+'</p></div>';
+    box.innerHTML=busyHtml()+'<div class="sheet tape mint">'+uniHeader(false)+'<p class="soft small" style="margin:6px 0 0">'+esc(l.uniLoading)+'</p></div>';
     return loadCat(c.id).then(function(cat){
       var facs=cat.faculties.map(function(f){return f.en});
       var progs=cat.programs.filter(function(p){return (!uniFac||p.fac===uniFac)&&matches(p.en+" "+p.ar,uniQ)});
-      box.innerHTML=stepsHtml(1)+'<div class="sheet tape mint">'+uniHeader(false)+
+      box.innerHTML='<div class="sheet tape mint">'+uniHeader(false)+
         '<p class="srcline"><span class="vtag">✓ '+esc(l.uniVerTag)+'</span> '+esc(l.uniSourceOff)+' '+link(cat.source,cat.domain)+' · '+esc(l.uniFetched(cat.fetched))+'</p>'+
         '<div class="field" style="margin-top:12px"><label for="majSearch">'+esc(l.uniMajorQ)+'</label><input type="search" id="majSearch" autocomplete="off" placeholder="'+esc(l.uniMajorSearchP)+'" value="'+esc(uniQ)+'"></div>'+
         '<div class="chips facs" role="group" aria-label="'+esc(l.uniFaculty)+'"><button type="button" data-u="fac" data-f="" aria-pressed="'+(!uniFac)+'">'+esc(l.uniAllFacs)+'</button>'+
@@ -105,8 +77,8 @@ function renderMajorPick(){
     });
   }
   var ai=state.uniAi[u.dom];
-  var hasAI=!!sample;
-  box.innerHTML=stepsHtml(1)+busyHtml()+'<div class="sheet tape mint">'+uniHeader(false)+
+  var hasAI=!!(sample&&sample.search);   // searching the university's site needs Claude's web search
+  box.innerHTML=busyHtml()+'<div class="sheet tape mint">'+uniHeader(false)+
     '<p style="margin:12px 0 10px">'+esc(l.uniNoCat)+'</p>'+
     '<div class="grad" style="margin-top:0">'+
       '<div class="sheet"><h3>'+esc(l.uniAiFind)+'</h3><p class="soft small">'+esc(l.uniAiFindLede)+'</p>'+
@@ -239,13 +211,13 @@ function renderTracker(){
     uniPlanNow=plan;
     if(!plan){u.pid=""; save(); return renderMajorPick()}
     if(!plan.groups.length){
-      box.innerHTML=stepsHtml(2)+'<div class="sheet tape">'+uniHeader(true)+'<h3 style="margin-top:12px">'+esc(loc(plan.name))+'</h3><p class="banner">'+esc(l.uniNoPlan)+' '+link(plan.source,l.uniOpenSource)+'</p><button class="btn sm" type="button" data-u="manual">'+esc(l.uniManual)+'</button>'+(uniManualOpen?manualHtml():"")+'</div>';
+      box.innerHTML='<div class="sheet tape">'+uniHeader(true)+'<h3 style="margin-top:12px">'+esc(loc(plan.name))+'</h3><p class="banner">'+esc(l.uniNoPlan)+' '+link(plan.source,l.uniOpenSource)+'</p><button class="btn sm" type="button" data-u="manual">'+esc(l.uniManual)+'</button>'+(uniManualOpen?manualHtml():"")+'</div>';
       return;
     }
     var s=planStats(plan), av=available(plan), now=Object.keys(u.st).filter(function(id){return u.st[id]==="n"&&plan.courses[id]});
     var sems=Math.ceil(s.left/u.perSem), tag={ver:['',l.uniVerTag],ai:[' ai',l.uniAiTag],me:[' me',l.uniMeTag]}[plan.tag];
     var perSel='<select id="uniPerSem" style="width:auto;min-height:36px;display:inline-block" aria-label="'+esc(l.gradPerSem)+'">'+[9,12,15,18,21].map(function(h){return '<option'+(h===u.perSem?" selected":"")+'>'+h+'</option>'}).join("")+'</select>';
-    var html=stepsHtml(2)+'<div class="sheet tape">'+uniHeader(true)+
+    var html='<div class="sheet tape">'+uniHeader(true)+
       '<div class="row c" style="justify-content:space-between;margin-top:12px;gap:8px"><h2 style="margin:0;font-size:1.15rem">'+esc(loc(plan.name))+'</h2><span class="vtag'+tag[0]+'">'+(plan.tag==="ver"?"✓ ":"")+esc(tag[1])+'</span></div>'+
       '<p class="srcline">'+(plan.source?esc(plan.tag==="ver"?l.uniSourceOff:l.uniSources)+' '+link(plan.source,l.uniOpenSource):"")+(plan.fetched?' · '+esc(l.uniFetched(plan.fetched)):"")+'</p>'+
       (plan.sources?sourcesHtml(plan.sources):"")+'</div>'+
@@ -333,15 +305,18 @@ function aiCourses(i){
 async function manualGo(){
   var l=L(), u=state.uni, name=($("upName").value||"").trim(), text=($("upText").value||"").trim();
   if(!name||text.length<20){toast(l.uniPlanNone); return}
-  var plan;
-  if(sample){
-    uniBusy(l.uniExtracting);
-    try{
-      var j=await sample.json("Extract the study plan below into JSON. Copy course codes, names and credit hours exactly; keep the groups it uses (university, faculty, major, elective...). Do not add courses.\nStudy plan:\n\"\"\"\n"+text.slice(0,50000)+"\n\"\"\"\nReturn JSON only: {\"total_hours\":null,\"groups\":[{\"name\":\"\",\"kind\":\"compulsory\",\"hours\":null,\"courses\":[{\"code\":\"\",\"name\":\"\",\"cr\":3,\"pre\":[]}]}]}",{effort:"medium",signal:uniCtl.signal});
-      plan=planFromJson(j,name);
-    }catch(e){if(e&&e.code==="cancelled"){uniBusyMsg=""; return renderUni()} plan=parsePlanLocally(text,name)}
-    uniBusyMsg="";
-  }else plan=parsePlanLocally(text,name);
+  // the small on-device model: try the exact parser first, and only ask the model if it finds nothing
+  var plan=sample&&sample.local?parsePlanLocally(text,name):null;
+  if(!plan||!Object.keys(plan.courses).length){
+    if(sample){
+      uniBusy(l.uniExtracting);
+      try{
+        var j=await sample.json("Extract the study plan below into JSON. Copy course codes, names and credit hours exactly; keep the groups it uses (university, faculty, major, elective...). Do not add courses.\nStudy plan:\n\"\"\"\n"+text.slice(0,50000)+"\n\"\"\"\nReturn JSON only: {\"total_hours\":null,\"groups\":[{\"name\":\"\",\"kind\":\"compulsory\",\"hours\":null,\"courses\":[{\"code\":\"\",\"name\":\"\",\"cr\":3,\"pre\":[]}]}]}",{effort:"medium",signal:uniCtl.signal});
+        plan=planFromJson(j,name);
+      }catch(e){if(e&&e.code==="cancelled"){uniBusyMsg=""; return renderUni()} plan=parsePlanLocally(text,name)}
+      uniBusyMsg="";
+    }else plan=parsePlanLocally(text,name);
+  }
   if(!Object.keys(plan.courses).length){toast(l.uniPlanNone); return renderUni()}
   var key=u.dom+"|me:"+Date.now().toString(36);
   plan.at=Date.now(); state.uniPlans[key]=plan; u.pid=key.split("|")[1]; u.src="me"; u.st={}; uniManualOpen=false; uniDraft={name:"",text:""}; save(); renderUni();
@@ -351,17 +326,16 @@ async function manualGo(){
 $("uniBody").addEventListener("click",function(e){
   var b=e.target.closest("[data-u]"); if(!b) return;
   var a=b.dataset.u, u=uniState(), l=L();
-  if(a==="uni"){var r=uniCountry[u.cc][+b.dataset.i], c=catFor(r[1]); state.uni={cc:u.cc,dom:r[1],uname:r[0],cat:c?c.id:"",st:{},perSem:u.perSem}; uniQ=""; uniFac=""; save(); renderUni(); window.scrollTo(0,0)}
+  if(a==="pickuni"||a==="chuni") openOnb("uni");
   else if(a==="fac"){uniFac=b.dataset.f; renderUni()}
-  else if(a==="prog"){u.pid=b.dataset.p; u.src="cat"; u.st={}; uniQ=""; uniShow="all"; save(); renderUni(); window.scrollTo(0,0)}
+  else if(a==="prog"){u.pid=b.dataset.p; u.src="cat"; u.st={}; uniQ=""; uniShow="all"; save(); renderUni()}
   else if(a==="aiprogs") aiPrograms();
   else if(a==="aiprog"){uniQ=""; aiCourses(+b.dataset.i)}
   else if(a==="mine"){var pid=b.dataset.k.split("|")[1]; if(u.pid!==pid) u.st={}; u.pid=pid; u.src="me"; uniQ=""; save(); renderUni()}
   else if(a==="manual"){uniManualOpen=!uniManualOpen; renderUni()}
   else if(a==="manualgo") manualGo();
   else if(a==="stop"){if(uniCtl) uniCtl.abort()}
-  else if(a==="chmajor"){u.pid=""; u.src=""; uniQ=""; uniFac=""; save(); renderUni()}
-  else if(a==="chuni"){state.uni={cc:u.cc,perSem:u.perSem,st:{}}; uniQ=""; uniFac=""; save(); renderUni()}
+  else if(a==="chmajor") openOnb("uni");
   else if(a==="show"){uniShow=b.dataset.f; renderUni()}
   else if(a==="reset"){if(confirm(l.uniResetAsk)){u.st={}; save(); renderUni()}}
   else if(a==="st"){var id=b.dataset.c, v=b.dataset.v; if(v) u.st[id]=v; else delete u.st[id]; save(); renderUni()}
@@ -380,7 +354,6 @@ $("uniBody").addEventListener("input",function(e){
   var id=e.target.id;
   if(id==="upName") uniDraft.name=e.target.value;
   else if(id==="upText") uniDraft.text=e.target.value;
-  else if(id==="uniSearch"){uniQ=e.target.value; fillUniList()}
   else if(id==="majSearch"||id==="crsSearch"){
     uniQ=e.target.value; var pos=e.target.selectionStart;
     clearTimeout(uniTyping);
@@ -391,8 +364,7 @@ $("uniBody").addEventListener("input",function(e){
 });
 $("uniBody").addEventListener("change",function(e){
   var id=e.target.id, u=uniState();
-  if(id==="uniCountry"){u.cc=e.target.value; uniQ=""; var s=$("uniSearch"); if(s) s.value=""; save(); fillUniList()}
-  else if(id==="uniPerSem"){u.perSem=+e.target.value||15; save(); renderUni()}
+  if(id==="uniPerSem"){u.perSem=+e.target.value||15; save(); renderUni()}
   else if(id==="upFile"){
     var f=e.target.files&&e.target.files[0]; e.target.value=""; if(!f) return;
     readFile(f).then(function(t){uniDraft.text=String(t).slice(0,60000); if(!uniDraft.name) uniDraft.name=f.name.replace(/\.[^.]+$/,""); $("upText").value=uniDraft.text; $("upName").value=uniDraft.name},function(){toast(L().readFail(f.name))});

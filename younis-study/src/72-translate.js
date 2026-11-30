@@ -4,7 +4,7 @@
    Scanned PDFs and photos have no text layer, so their pages go to Claude as images. */
 var TR_LANGS=["ar","en","fr","tr","de","es","it","pt","ru","zh","ja","ko","hi","ur","fa","id","ms","nl"];
 var TR_RTL={ar:1,ur:1,fa:1};
-var TR_CHUNK=5000, TR_MAX_CHARS=200000, TR_MAX_PAGES=40;
+var TR_CHUNK_MAX=5000, TR_MAX_CHARS=200000, TR_MAX_PAGES=40;
 var trSrc=null, trCtl=null, trOut="", trName="translation";
 
 function langName(code){
@@ -18,6 +18,7 @@ $("trTo").addEventListener("change",function(){state.trTo=this.value; save()});
 
 /* Split text into parts of about TR_CHUNK characters at paragraph (then sentence) boundaries. */
 function chunkText(text){
+  var TR_CHUNK=sample&&sample.local?1400:TR_CHUNK_MAX;   // the free on-device model translates smaller parts well
   var paras=text.split(/\n\s*\n/), parts=[], cur="";
   function flush(){if(cur.trim()) parts.push(cur.trim()); cur=""}
   paras.forEach(function(p){

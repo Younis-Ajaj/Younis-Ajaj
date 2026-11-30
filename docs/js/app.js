@@ -5,7 +5,7 @@ if(IS_WEB&&window.top!==window.self){try{window.top.location.href=window.locatio
 var KEY="studyplan.v1";
 var HL=["--hl1","--hl2","--hl3","--hl4","--hl5","--hl6"];
 var GAP=[1,0.6,0.3], HPC=[1.5,2.5,3.5], OFFSET=[0,0.25,0.5];
-var VIEWS=["today","chat","lens","plan","focus","tutor","review","uni","stats","grades"].filter(function(v){return IS_WEB||(v!=="lens"&&v!=="uni")});
+var VIEWS=["today","chat","lens","plan","focus","tutor","review","stats","grades"].filter(function(v){return IS_WEB||v!=="lens"});
 var ICON={lens:"i-cam",uni:"i-uni",chat:"i-chat",today:"i-today",plan:"i-plan",focus:"i-focus",tutor:"i-tutor",review:"i-review",stats:"i-stats",grades:"i-grades"};
 var $=function(id){return document.getElementById(id)};
 var qa=function(sel,root){return [].slice.call((root||document).querySelectorAll(sel))};
@@ -179,6 +179,7 @@ function renderNav(){
 function go(){
   var h=(location.hash||"").replace("#","");
   if(h==="start"){openOnb(); h=""}
+  if(h==="uni"){history.replaceState(null,"","#stats"); h="stats"; setTimeout(function(){var g=$("gradSec"); if(g&&!g.hidden) g.scrollIntoView({block:"start"})},60)}
   route=(VIEWS.indexOf(h)>=0||h==="welcome")?h:(state.onboarded?"today":"welcome");
   var land=route==="welcome";
   $("landing").hidden=!land; document.querySelector(".shell").hidden=land; $("tabNav").hidden=land;
@@ -622,7 +623,7 @@ onRoute.focus=renderFocusForm;
 var sample=null, sampleChecked=false, ctl=null, tts=null, dict=null;
 function langRule(){return state.lang==="en"?"Write in English.":"اكتب بالعربية مع إبقاء المصطلحات العلمية بالإنجليزية بين قوسين."}
 var PLAIN="\nPlain text only: no markdown symbols such as asterisks or heading marks.";
-function errCopy(e){var l=L(), c=e&&e.code; return c==="rate_limited"?l.eRate:c==="invalid_json"?l.eJson:c==="auth"?l.aiBadKey:c==="refused"?l.aiRefused:c==="network"?l.aiNet:c==="web_off"?l.uniWebOff:l.eGen}
+function errCopy(e){var l=L(), c=e&&e.code; return c==="rate_limited"?l.eRate:c==="invalid_json"?l.eJson:c==="auth"?l.aiBadKey:c==="refused"?l.aiRefused:c==="network"?(sample&&sample.local?l.laiNet:l.aiNet):c==="web_off"?l.uniWebOff:c==="lai_memory"?l.laiMem:c==="lai_unsupported"?l.laiNoSupport:c==="lai_later"?l.laiLaterMsg:l.eGen}
 $("coachStop").onclick=function(){if(ctl) ctl.abort()};
 $("coachBtn").onclick=function(){
   if(!sample||!current) return;
@@ -1278,7 +1279,7 @@ $("lensExtra").addEventListener("click",function(e){
    Scanned PDFs and photos have no text layer, so their pages go to Claude as images. */
 var TR_LANGS=["ar","en","fr","tr","de","es","it","pt","ru","zh","ja","ko","hi","ur","fa","id","ms","nl"];
 var TR_RTL={ar:1,ur:1,fa:1};
-var TR_CHUNK=5000, TR_MAX_CHARS=200000, TR_MAX_PAGES=40;
+var TR_CHUNK_MAX=5000, TR_MAX_CHARS=200000, TR_MAX_PAGES=40;
 var trSrc=null, trCtl=null, trOut="", trName="translation";
 
 function langName(code){
@@ -1292,6 +1293,7 @@ $("trTo").addEventListener("change",function(){state.trTo=this.value; save()});
 
 /* Split text into parts of about TR_CHUNK characters at paragraph (then sentence) boundaries. */
 function chunkText(text){
+  var TR_CHUNK=sample&&sample.local?1400:TR_CHUNK_MAX;   // the free on-device model translates smaller parts well
   var paras=text.split(/\n\s*\n/), parts=[], cur="";
   function flush(){if(cur.trim()) parts.push(cur.trim()); cur=""}
   paras.forEach(function(p){
@@ -1451,7 +1453,9 @@ async function docxFromMarkdown(md,rtl){
   zip.file("word/document.xml",'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>');
   return zip.generateAsync({type:"blob",mimeType:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
 }
-/* ================= My university: country -> university -> major -> courses, and the graduation tracker ================= */
+/* ================= University data and the graduation tracker (shown in Progress) =================
+   The student picks country -> university -> major in onboarding (75-site.js). This file loads the data
+   and draws "Your road to graduation" in the Progress page. */
 /* Data layers, from most to least trusted:
    1. data/catalog/*.json  official study plans scraped from the university's own site (tools/fetch_aau.py)
    2. AI search            Claude + web search limited to the university's domain, with sources shown
@@ -1468,15 +1472,6 @@ function fold(s){return String(s||"").toLowerCase().normalize("NFKD").replace(/[
 function matches(hay,q){var h=fold(hay); return fold(q).split(" ").every(function(w){return !w||h.indexOf(w)>=0})}
 function safeUrl(u){return typeof u==="string"&&/^https:\/\/[^\s"<>]+$/.test(u)?u:""}
 function link(u,text){u=safeUrl(u); return u?'<a href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(text||u)+'</a>':esc(text||"")}
-/* Best first guess for the country: the device's time zone, then the browser's region, then Jordan. */
-var TZ_CC={"Asia/Amman":"JO","Asia/Riyadh":"SA","Asia/Dubai":"AE","Asia/Kuwait":"KW","Asia/Qatar":"QA","Asia/Bahrain":"BH","Asia/Muscat":"OM","Africa/Cairo":"EG","Asia/Baghdad":"IQ","Asia/Damascus":"SY","Asia/Beirut":"LB","Asia/Gaza":"PS","Asia/Hebron":"PS","Africa/Casablanca":"MA","Africa/Algiers":"DZ","Africa/Tunis":"TN","Africa/Tripoli":"LY","Africa/Khartoum":"SD","Asia/Aden":"YE","Europe/Istanbul":"TR","Asia/Kuala_Lumpur":"MY","Europe/London":"GB","Europe/Berlin":"DE","Europe/Paris":"FR"};
-function guessCountry(){
-  var has=function(c){return c&&uniIdx.some(function(x){return x[0]===c})}, tz="";
-  try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||""}catch(e){}
-  if(has(TZ_CC[tz])) return TZ_CC[tz];
-  var m=(navigator.language||"").match(/-([A-Za-z]{2})$/), r=m?m[1].toUpperCase():"";
-  return has(r)?r:"JO";
-}
 function loadIndexes(){
   if(uniIdx&&catIdx) return Promise.resolve();
   return Promise.all([getJSON("unis/index.json"),getJSON("catalog/index.json")]).then(function(r){uniIdx=r[0]; catIdx=r[1]});
@@ -1485,52 +1480,31 @@ function catFor(dom){return (catIdx||[]).filter(function(c){return c.dom===dom})
 function loadCountry(cc){return uniCountry[cc]?Promise.resolve(uniCountry[cc]):getJSON("unis/"+cc+".json").then(function(a){uniCountry[cc]=a; return a})}
 function loadCat(id){return catCache[id]?Promise.resolve(catCache[id]):getJSON("catalog/"+id+".json").then(function(c){catCache[id]=c; return c})}
 
-function stepsHtml(n){
-  var l=L();
-  return '<ol class="steps">'+l.uniSteps.map(function(s,i){return '<li class="'+(i<n?"done":i===n?"on":"")+'"><b>'+(i<n?"✓":i+1)+'</b>'+esc(s)+'</li>'}).join("")+'</ol>';
-}
 function busyHtml(){
   if(!uniBusyMsg) return "";
   return '<div class="banner" style="margin-bottom:14px"><p role="status">'+esc(uniBusyMsg)+'</p><button class="btn sm ghost" type="button" data-u="stop">'+esc(L().stop)+'</button></div>';
 }
+function isUniStudent(){var p=state.profile||{}; return p.stage===2||(p.stage==null&&!!state.onboarded&&(state.tutor||{}).level!=="school")}
 function renderUni(){
   var box=$("uniBody"), u=uniState(), l=L();
   if(!IS_WEB){box.innerHTML='<p class="banner">'+esc(l.uniWebOnly)+'</p>'; return Promise.resolve()}
   return loadIndexes().then(function(){
-    if(!u.dom) return renderUniPick();
+    if(!u.dom) return renderUniPrompt();
     if(!u.pid) return renderMajorPick();
     return renderTracker();
   }).catch(function(){box.innerHTML='<p class="error">'+esc(l.uniLoadFail)+'</p>'});
 }
-onRoute.uni=renderUni;
-
-/* ---------- step 1: country and university ---------- */
-function renderUniPick(){
-  var u=state.uni, l=L(), lang=state.lang==="en"?"en":"ar";
-  var cc=u.cc||guessCountry();
-  var countries=uniIdx.map(function(x){return {cc:x[0],n:x[1],name:regionName(x[0])}}).sort(function(a,b){return a.name.localeCompare(b.name,lang)});
-  $("uniBody").innerHTML=stepsHtml(0)+'<div class="sheet tape">'+
-    '<div class="row"><div class="field" style="flex:1 1 220px"><label for="uniCountry">'+esc(l.uniCountry)+'</label><select id="uniCountry">'+countries.map(function(c){return '<option value="'+esc(c.cc)+'"'+(c.cc===cc?" selected":"")+'>'+esc(c.name)+' ('+c.n+')</option>'}).join("")+'</select></div>'+
-    '<div class="field" style="flex:2 1 280px"><label for="uniSearch">'+esc(l.uniSearch)+'</label><input type="search" id="uniSearch" autocomplete="off" placeholder="'+esc(l.uniSearchP)+'" value="'+esc(uniQ)+'"></div></div>'+
-    '<ul class="pick" id="uniList" aria-label="'+esc(l.uniSearch)+'"></ul>'+
-    '<p class="soft small" style="margin:10px 0 0">'+esc(l.uniDataNote)+'</p></div>';
-  u.cc=cc; fillUniList();
+/* Progress page: the tracker appears for university students (or anyone who picked a university). */
+function renderGrad(){
+  var on=IS_WEB&&(isUniStudent()||!!(state.uni&&state.uni.dom));
+  $("gradSec").hidden=!on; if(on) renderUni();
 }
-function fillUniList(){
-  var l=L(), cc=state.uni.cc, list=$("uniList"); if(!list) return;
-  loadCountry(cc).then(function(arr){
-    if(state.uni.cc!==cc||!$("uniList")) return;
-    var rows=arr.map(function(x,i){var c=catFor(x[1]); return {i:i,name:x[0],dom:x[1],cat:c}}).filter(function(r){return matches(r.name+" "+r.dom+" "+(r.cat?r.cat.name.ar+" "+r.cat.name.en:""),uniQ)});
-    var phrase=fold(uniQ);
-    rows.forEach(function(r){var n=fold(r.name), at=phrase?n.indexOf(phrase):-1; r.score=(r.cat?4:0)+(at===0?2:0)+(at>=0?1:0)});
-    rows.sort(function(a,b){return (b.score-a.score)||(a.i-b.i)});
-    list.innerHTML=rows.length?rows.slice(0,300).map(function(r){
-      return '<li><button type="button" data-u="uni" data-i="'+r.i+'"><span><span class="rtl">'+esc(r.cat?loc(r.cat.name):r.name)+'</span><span class="sub">'+esc(r.cat&&state.lang!=="en"?r.name+" · "+r.dom:r.dom)+'</span></span>'+(r.cat?'<span class="vtag">✓ '+esc(l.uniVerified)+'</span>':'')+'</button></li>';
-    }).join(""):'<li class="empty">'+esc(l.uniNoMatch)+'</li>';
-  }).catch(function(){list.innerHTML='<li class="empty">'+esc(l.uniLoadFail)+'</li>'});
+function renderUniPrompt(){
+  var l=L(), p=state.profile||{};
+  $("uniBody").innerHTML='<div class="sheet tape mint"><p style="margin:0 0 12px">'+esc(p.uniName?p.uniName+(p.major?" · "+p.major:"")+" — ":"")+esc(l.gradPickP)+'</p><button class="btn primary sm" type="button" data-u="pickuni">'+esc(l.uniNudgeBtn)+'</button></div>';
 }
 
-/* ---------- step 2: the major ---------- */
+/* ---------- the major (kept here for universities without a verified catalog, and to change the plan) ---------- */
 function uniHeader(withMajor){
   var u=state.uni, l=L(), c=catFor(u.dom);
   return '<div class="uni-head"><div><h2>'+esc(c?loc(c.name):u.uname)+'</h2><p class="soft small">'+esc(regionName(u.cc))+' · <bdi>'+esc(u.dom)+'</bdi></p></div>'+
@@ -1539,11 +1513,11 @@ function uniHeader(withMajor){
 function renderMajorPick(){
   var u=state.uni, l=L(), c=catFor(u.dom), box=$("uniBody");
   if(c){
-    box.innerHTML=stepsHtml(1)+busyHtml()+'<div class="sheet tape mint">'+uniHeader(false)+'<p class="soft small" style="margin:6px 0 0">'+esc(l.uniLoading)+'</p></div>';
+    box.innerHTML=busyHtml()+'<div class="sheet tape mint">'+uniHeader(false)+'<p class="soft small" style="margin:6px 0 0">'+esc(l.uniLoading)+'</p></div>';
     return loadCat(c.id).then(function(cat){
       var facs=cat.faculties.map(function(f){return f.en});
       var progs=cat.programs.filter(function(p){return (!uniFac||p.fac===uniFac)&&matches(p.en+" "+p.ar,uniQ)});
-      box.innerHTML=stepsHtml(1)+'<div class="sheet tape mint">'+uniHeader(false)+
+      box.innerHTML='<div class="sheet tape mint">'+uniHeader(false)+
         '<p class="srcline"><span class="vtag">✓ '+esc(l.uniVerTag)+'</span> '+esc(l.uniSourceOff)+' '+link(cat.source,cat.domain)+' · '+esc(l.uniFetched(cat.fetched))+'</p>'+
         '<div class="field" style="margin-top:12px"><label for="majSearch">'+esc(l.uniMajorQ)+'</label><input type="search" id="majSearch" autocomplete="off" placeholder="'+esc(l.uniMajorSearchP)+'" value="'+esc(uniQ)+'"></div>'+
         '<div class="chips facs" role="group" aria-label="'+esc(l.uniFaculty)+'"><button type="button" data-u="fac" data-f="" aria-pressed="'+(!uniFac)+'">'+esc(l.uniAllFacs)+'</button>'+
@@ -1557,8 +1531,8 @@ function renderMajorPick(){
     });
   }
   var ai=state.uniAi[u.dom];
-  var hasAI=!!sample;
-  box.innerHTML=stepsHtml(1)+busyHtml()+'<div class="sheet tape mint">'+uniHeader(false)+
+  var hasAI=!!(sample&&sample.search);   // searching the university's site needs Claude's web search
+  box.innerHTML=busyHtml()+'<div class="sheet tape mint">'+uniHeader(false)+
     '<p style="margin:12px 0 10px">'+esc(l.uniNoCat)+'</p>'+
     '<div class="grad" style="margin-top:0">'+
       '<div class="sheet"><h3>'+esc(l.uniAiFind)+'</h3><p class="soft small">'+esc(l.uniAiFindLede)+'</p>'+
@@ -1691,13 +1665,13 @@ function renderTracker(){
     uniPlanNow=plan;
     if(!plan){u.pid=""; save(); return renderMajorPick()}
     if(!plan.groups.length){
-      box.innerHTML=stepsHtml(2)+'<div class="sheet tape">'+uniHeader(true)+'<h3 style="margin-top:12px">'+esc(loc(plan.name))+'</h3><p class="banner">'+esc(l.uniNoPlan)+' '+link(plan.source,l.uniOpenSource)+'</p><button class="btn sm" type="button" data-u="manual">'+esc(l.uniManual)+'</button>'+(uniManualOpen?manualHtml():"")+'</div>';
+      box.innerHTML='<div class="sheet tape">'+uniHeader(true)+'<h3 style="margin-top:12px">'+esc(loc(plan.name))+'</h3><p class="banner">'+esc(l.uniNoPlan)+' '+link(plan.source,l.uniOpenSource)+'</p><button class="btn sm" type="button" data-u="manual">'+esc(l.uniManual)+'</button>'+(uniManualOpen?manualHtml():"")+'</div>';
       return;
     }
     var s=planStats(plan), av=available(plan), now=Object.keys(u.st).filter(function(id){return u.st[id]==="n"&&plan.courses[id]});
     var sems=Math.ceil(s.left/u.perSem), tag={ver:['',l.uniVerTag],ai:[' ai',l.uniAiTag],me:[' me',l.uniMeTag]}[plan.tag];
     var perSel='<select id="uniPerSem" style="width:auto;min-height:36px;display:inline-block" aria-label="'+esc(l.gradPerSem)+'">'+[9,12,15,18,21].map(function(h){return '<option'+(h===u.perSem?" selected":"")+'>'+h+'</option>'}).join("")+'</select>';
-    var html=stepsHtml(2)+'<div class="sheet tape">'+uniHeader(true)+
+    var html='<div class="sheet tape">'+uniHeader(true)+
       '<div class="row c" style="justify-content:space-between;margin-top:12px;gap:8px"><h2 style="margin:0;font-size:1.15rem">'+esc(loc(plan.name))+'</h2><span class="vtag'+tag[0]+'">'+(plan.tag==="ver"?"✓ ":"")+esc(tag[1])+'</span></div>'+
       '<p class="srcline">'+(plan.source?esc(plan.tag==="ver"?l.uniSourceOff:l.uniSources)+' '+link(plan.source,l.uniOpenSource):"")+(plan.fetched?' · '+esc(l.uniFetched(plan.fetched)):"")+'</p>'+
       (plan.sources?sourcesHtml(plan.sources):"")+'</div>'+
@@ -1785,15 +1759,18 @@ function aiCourses(i){
 async function manualGo(){
   var l=L(), u=state.uni, name=($("upName").value||"").trim(), text=($("upText").value||"").trim();
   if(!name||text.length<20){toast(l.uniPlanNone); return}
-  var plan;
-  if(sample){
-    uniBusy(l.uniExtracting);
-    try{
-      var j=await sample.json("Extract the study plan below into JSON. Copy course codes, names and credit hours exactly; keep the groups it uses (university, faculty, major, elective...). Do not add courses.\nStudy plan:\n\"\"\"\n"+text.slice(0,50000)+"\n\"\"\"\nReturn JSON only: {\"total_hours\":null,\"groups\":[{\"name\":\"\",\"kind\":\"compulsory\",\"hours\":null,\"courses\":[{\"code\":\"\",\"name\":\"\",\"cr\":3,\"pre\":[]}]}]}",{effort:"medium",signal:uniCtl.signal});
-      plan=planFromJson(j,name);
-    }catch(e){if(e&&e.code==="cancelled"){uniBusyMsg=""; return renderUni()} plan=parsePlanLocally(text,name)}
-    uniBusyMsg="";
-  }else plan=parsePlanLocally(text,name);
+  // the small on-device model: try the exact parser first, and only ask the model if it finds nothing
+  var plan=sample&&sample.local?parsePlanLocally(text,name):null;
+  if(!plan||!Object.keys(plan.courses).length){
+    if(sample){
+      uniBusy(l.uniExtracting);
+      try{
+        var j=await sample.json("Extract the study plan below into JSON. Copy course codes, names and credit hours exactly; keep the groups it uses (university, faculty, major, elective...). Do not add courses.\nStudy plan:\n\"\"\"\n"+text.slice(0,50000)+"\n\"\"\"\nReturn JSON only: {\"total_hours\":null,\"groups\":[{\"name\":\"\",\"kind\":\"compulsory\",\"hours\":null,\"courses\":[{\"code\":\"\",\"name\":\"\",\"cr\":3,\"pre\":[]}]}]}",{effort:"medium",signal:uniCtl.signal});
+        plan=planFromJson(j,name);
+      }catch(e){if(e&&e.code==="cancelled"){uniBusyMsg=""; return renderUni()} plan=parsePlanLocally(text,name)}
+      uniBusyMsg="";
+    }else plan=parsePlanLocally(text,name);
+  }
   if(!Object.keys(plan.courses).length){toast(l.uniPlanNone); return renderUni()}
   var key=u.dom+"|me:"+Date.now().toString(36);
   plan.at=Date.now(); state.uniPlans[key]=plan; u.pid=key.split("|")[1]; u.src="me"; u.st={}; uniManualOpen=false; uniDraft={name:"",text:""}; save(); renderUni();
@@ -1803,17 +1780,16 @@ async function manualGo(){
 $("uniBody").addEventListener("click",function(e){
   var b=e.target.closest("[data-u]"); if(!b) return;
   var a=b.dataset.u, u=uniState(), l=L();
-  if(a==="uni"){var r=uniCountry[u.cc][+b.dataset.i], c=catFor(r[1]); state.uni={cc:u.cc,dom:r[1],uname:r[0],cat:c?c.id:"",st:{},perSem:u.perSem}; uniQ=""; uniFac=""; save(); renderUni(); window.scrollTo(0,0)}
+  if(a==="pickuni"||a==="chuni") openOnb("uni");
   else if(a==="fac"){uniFac=b.dataset.f; renderUni()}
-  else if(a==="prog"){u.pid=b.dataset.p; u.src="cat"; u.st={}; uniQ=""; uniShow="all"; save(); renderUni(); window.scrollTo(0,0)}
+  else if(a==="prog"){u.pid=b.dataset.p; u.src="cat"; u.st={}; uniQ=""; uniShow="all"; save(); renderUni()}
   else if(a==="aiprogs") aiPrograms();
   else if(a==="aiprog"){uniQ=""; aiCourses(+b.dataset.i)}
   else if(a==="mine"){var pid=b.dataset.k.split("|")[1]; if(u.pid!==pid) u.st={}; u.pid=pid; u.src="me"; uniQ=""; save(); renderUni()}
   else if(a==="manual"){uniManualOpen=!uniManualOpen; renderUni()}
   else if(a==="manualgo") manualGo();
   else if(a==="stop"){if(uniCtl) uniCtl.abort()}
-  else if(a==="chmajor"){u.pid=""; u.src=""; uniQ=""; uniFac=""; save(); renderUni()}
-  else if(a==="chuni"){state.uni={cc:u.cc,perSem:u.perSem,st:{}}; uniQ=""; uniFac=""; save(); renderUni()}
+  else if(a==="chmajor") openOnb("uni");
   else if(a==="show"){uniShow=b.dataset.f; renderUni()}
   else if(a==="reset"){if(confirm(l.uniResetAsk)){u.st={}; save(); renderUni()}}
   else if(a==="st"){var id=b.dataset.c, v=b.dataset.v; if(v) u.st[id]=v; else delete u.st[id]; save(); renderUni()}
@@ -1832,7 +1808,6 @@ $("uniBody").addEventListener("input",function(e){
   var id=e.target.id;
   if(id==="upName") uniDraft.name=e.target.value;
   else if(id==="upText") uniDraft.text=e.target.value;
-  else if(id==="uniSearch"){uniQ=e.target.value; fillUniList()}
   else if(id==="majSearch"||id==="crsSearch"){
     uniQ=e.target.value; var pos=e.target.selectionStart;
     clearTimeout(uniTyping);
@@ -1843,8 +1818,7 @@ $("uniBody").addEventListener("input",function(e){
 });
 $("uniBody").addEventListener("change",function(e){
   var id=e.target.id, u=uniState();
-  if(id==="uniCountry"){u.cc=e.target.value; uniQ=""; var s=$("uniSearch"); if(s) s.value=""; save(); fillUniList()}
-  else if(id==="uniPerSem"){u.perSem=+e.target.value||15; save(); renderUni()}
+  if(id==="uniPerSem"){u.perSem=+e.target.value||15; save(); renderUni()}
   else if(id==="upFile"){
     var f=e.target.files&&e.target.files[0]; e.target.value=""; if(!f) return;
     readFile(f).then(function(t){uniDraft.text=String(t).slice(0,60000); if(!uniDraft.name) uniDraft.name=f.name.replace(/\.[^.]+$/,""); $("upText").value=uniDraft.text; $("upName").value=uniDraft.name},function(){toast(L().readFail(f.name))});
@@ -1956,9 +1930,12 @@ $("lTheme").onclick=function(){$("themeBtn").click(); $("lTheme").innerHTML=$("t
 
 /* ================= ONBOARDING ================= */
 var O=null;
-function openOnb(){
-  var p=state.profile||{};
-  O={step:0,name:p.name||"",stage:p.stage>=0?p.stage:-1,country:p.country||guessCountry(),branch:p.branch||0,major:p.major||"",pray:!!p.pray,picks:[],dates:{},hours:state.hours||4,off:state.off,time:p.time||1};
+/* mode "uni": only the university + major steps (returning students, or "change" from Progress) */
+function openOnb(mode){
+  var p=state.profile||{}, u=state.uni||{};
+  O={step:0,mode:mode||"",name:p.name||"",stage:p.stage>=0?p.stage:-1,country:p.country||guessCountry(),branch:p.branch||0,major:p.major||"",pray:!!p.pray,picks:[],dates:{},hours:state.hours||4,off:state.off,time:p.time||1,
+    uni:u.dom?{dom:u.dom,name:u.uname||u.dom,cat:u.cat||""}:null,pid:u.src==="cat"?u.pid||"":"",uniOther:!u.dom&&!!p.uniName,uniName:u.dom?"":(p.uniName||""),majOther:false,uq:"",mq:"",pq:"",ids:{}};
+  if(O.mode==="uni"){O.stage=2; O.step=1; if(u.cc&&COUNTRIES.some(function(c){return c[0]===u.cc})) O.country=u.cc}
   $("onb").hidden=false; renderOnb();
 }
 function guessCountry(){
@@ -1967,11 +1944,23 @@ function guessCountry(){
   return "JO";
 }
 function onbSeg(field,labels,val){return '<div class="seg">'+labels.map(function(x,i){return '<button type="button" data-of="'+field+'" data-ov="'+i+'" aria-pressed="'+(i===val)+'">'+esc(x)+'</button>'}).join("")+'</div>'}
+function onbSteps(){return O.mode==="uni"?(O.pid?[1,2]:[1]):[0,1,2,3,4]}
+function onbPlanOn(){return O.stage===2&&!!O.pid&&!!O.uni&&!!O.uni.cat}
 function renderOnb(){
-  var l=L(), o=l.onb, s=O.step, h="";
-  $("onbDots").innerHTML=[0,1,2,3,4].map(function(i){return '<i class="'+(i===s?"on":i<s?"done":"")+'"></i>'}).join("");
-  $("onbOwl").innerHTML=owlSvg(s===4?"happy":""); $("onbSay").textContent=o.say[s];
-  if(s===0){
+  var l=L(), o=l.onb, s=O.step, h="", uniStep=s===1&&O.stage===2, planStep=s===2&&onbPlanOn(), steps=onbSteps();
+  // the university step needs the catalog index, the courses step needs this university's catalog
+  if((uniStep&&!catIdx)||(planStep&&!catCache[O.uni.cat])){
+    $("onbStep").innerHTML='<p class="soft" role="status">'+esc(l.onbLoading)+'</p>';
+    (uniStep?loadIndexes():loadIndexes().then(function(){return loadCat(O.uni.cat)})).then(renderOnb,function(){
+      if(planStep){O.pid=""; renderOnb()} else {catIdx=catIdx||[]; renderOnb()}
+    });
+    return;
+  }
+  $("onbDots").innerHTML=steps.map(function(i){return '<i class="'+(i===s?"on":i<s?"done":"")+'"></i>'}).join("");
+  $("onbOwl").innerHTML=owlSvg(s===4?"happy":""); $("onbSay").textContent=uniStep?l.onbUniSay:planStep?l.onbPlanSay:o.say[s];
+  if(uniStep) h=onbUniHtml();
+  else if(planStep) h=onbPlanHtml();
+  else if(s===0){
     h='<h2>'+esc(o.h[0])+'</h2><div style="margin:10px 0 16px"><label for="oName">'+esc(o.nameL)+'</label><input type="text" id="oName" autocomplete="given-name" placeholder="'+esc(o.nameP)+'" value="'+esc(O.name)+'"></div>'+
       '<span class="lab">'+esc(o.stageQ)+'</span><div class="bigseg">'+o.stages.map(function(st,i){return '<button type="button" data-of="stage" data-ov="'+i+'" aria-pressed="'+(O.stage===i)+'"><svg><use href="#'+["i-review","i-grades","i-tutor"][i]+'"/></svg><b>'+esc(st[0])+'</b><small>'+esc(st[1])+'</small></button>'}).join("")+'</div>';
   }else if(s===1){
@@ -1998,11 +1987,127 @@ function renderOnb(){
   }
   $("onbStep").innerHTML=h; $("onbErr").hidden=true;
   if(s===4) $("oOff").value=String(O.off);
-  $("onbBack").textContent=o.back; $("onbBack").style.visibility=s?"visible":"hidden";
-  $("onbNext").textContent=s===4?o.finish:o.next; $("onbDemo").textContent=o.skipDemo; $("onbDemo").hidden=s!==0;
+  if(uniStep){onbFillUnis(); onbFillProgs()}
+  var last=s===steps[steps.length-1];
+  $("onbBack").textContent=o.back; $("onbBack").style.visibility=s>steps[0]?"visible":"hidden";
+  $("onbNext").textContent=O.mode==="uni"&&last?l.onbSave:s===4?o.finish:o.next; $("onbDemo").textContent=o.skipDemo; $("onbDemo").hidden=s!==0||!!O.mode;
+}
+
+/* ---------- step 2 for university students: country -> university -> major ---------- */
+function onbChosen(title,sub,verified,action){
+  return '<div class="chosen"><div><b class="rtl">'+esc(title)+'</b><small><bdi>'+esc(sub)+'</bdi>'+(verified?' <span class="vtag">✓ '+esc(L().uniVerified)+'</span>':'')+'</small></div><button class="btn sm ghost" type="button" data-ou="'+action+'">'+esc(L().onbChange)+'</button></div>';
+}
+function onbProg(){var c=O.uni&&catFor(O.uni.dom), cat=c&&catCache[c.id]; return cat&&O.pid?cat.programs.filter(function(p){return p.id===O.pid})[0]:null}
+function onbUniHtml(){
+  var l=L(), o=l.onb, c=O.uni&&catFor(O.uni.dom);
+  var h='<h2>'+esc(l.onbUniH)+'</h2><div style="margin-top:10px"><label for="oCountry">'+esc(o.countryL)+'</label><select id="oCountry">'+COUNTRIES.map(function(x){return '<option value="'+x[0]+'"'+(x[0]===O.country?" selected":"")+'>'+esc(cName(x))+'</option>'}).join("")+'</select></div>';
+  h+='<div class="onbf"><span class="lab" id="oUniLab">'+esc(l.onbUniL)+'</span>';
+  if(O.uni) h+=onbChosen(c?loc(c.name):O.uni.name,O.uni.dom,!!c,"chuni");
+  else if(O.uniOther) h+='<input type="text" id="oUniName" maxlength="120" autocomplete="organization" aria-labelledby="oUniLab" placeholder="'+esc(l.onbUniName)+'" value="'+esc(O.uniName)+'"><button class="link" type="button" data-ou="unilist">'+esc(l.onbUniList)+'</button>';
+  else h+='<input type="search" id="oUniQ" autocomplete="off" aria-labelledby="oUniLab" aria-controls="oUniList" placeholder="'+esc(l.onbUniP)+'" value="'+esc(O.uq)+'"><ul class="pick onbpick" id="oUniList" aria-labelledby="oUniLab"><li class="empty">'+esc(l.onbLoading)+'</li></ul><button class="link" type="button" data-ou="other">'+esc(l.onbUniOther)+'</button>';
+  h+='</div>';
+  if(O.uni||O.uniOther){
+    h+='<div class="onbf"><span class="lab" id="oMajLab">'+esc(l.onbMajL)+'</span>';
+    var prog=onbProg();
+    if(c&&!O.majOther){
+      if(O.pid&&prog) h+=onbChosen(loc(prog),l.uniHours(prog.hours),true,"chprog");
+      else h+='<input type="search" id="oMajQ" autocomplete="off" aria-labelledby="oMajLab" aria-controls="oMajList" placeholder="'+esc(l.onbMajP)+'" value="'+esc(O.mq)+'"><ul class="pick onbpick" id="oMajList" aria-labelledby="oMajLab"><li class="empty">'+esc(l.onbLoading)+'</li></ul><button class="link" type="button" data-ou="majother">'+esc(l.onbMajOther)+'</button>';
+    }else h+='<input type="text" id="oMajor" maxlength="60" aria-labelledby="oMajLab" placeholder="'+esc(o.majorP)+'" value="'+esc(O.major)+'">'+(c?'<button class="link" type="button" data-ou="majlist">'+esc(l.onbUniList)+'</button>':'');
+    h+='</div>';
+  }
+  if(O.mode!=="uni") h+='<label class="row c" style="gap:10px;margin-top:16px;color:var(--ink);font-size:.95rem"><input type="checkbox" id="oPray"'+(O.pray?" checked":"")+' style="width:20px;height:20px;accent-color:var(--ink)">'+esc(o.prayL)+'</label>';
+  return h;
+}
+var onbTyping=0;
+function onbFillUnis(){
+  var l=L(), cc=O.country, list=$("oUniList"); if(!list) return;
+  loadCountry(cc).then(function(arr){
+    if(O.country!==cc||!$("oUniList")) return;
+    var q=O.uq, phrase=fold(q);
+    var rows=arr.map(function(x,i){var c=catFor(x[1]); return {i:i,name:x[0],dom:x[1],cat:c}}).filter(function(r){return matches(r.name+" "+r.dom+" "+(r.cat?r.cat.name.ar+" "+r.cat.name.en:""),q)});
+    rows.forEach(function(r){var n=fold(r.cat?r.cat.name.ar+" "+r.cat.name.en+" "+r.name:r.name), at=phrase?n.indexOf(phrase):-1; r.score=(r.cat?4:0)+(at===0?2:0)+(at>=0?1:0)});
+    rows.sort(function(a,b){return (b.score-a.score)||(a.i-b.i)});
+    $("oUniList").innerHTML=rows.length?rows.slice(0,q?40:8).map(function(r){
+      return '<li><button type="button" data-ou="uni" data-i="'+r.i+'"><span><span class="rtl">'+esc(r.cat?loc(r.cat.name):r.name)+'</span><span class="sub">'+esc(r.cat&&state.lang!=="en"?r.name+" · "+r.dom:r.dom)+'</span></span>'+(r.cat?'<span class="vtag">✓ '+esc(l.uniVerified)+'</span>':'')+'</button></li>';
+    }).join(""):'<li class="empty">'+esc(l.uniNoMatch)+'</li>';
+  }).catch(function(){var x=$("oUniList"); if(x) x.innerHTML='<li class="empty">'+esc(l.onbNoUnis)+'</li>'});
+}
+function onbFillProgs(){
+  var l=L(), list=$("oMajList"), c=O.uni&&catFor(O.uni.dom); if(!list||!c) return;
+  loadCat(c.id).then(function(cat){
+    if(!$("oMajList")) return;
+    var facs=cat.faculties.map(function(f){return f.en});
+    var progs=cat.programs.filter(function(p){return matches(p.en+" "+p.ar,O.mq)});
+    $("oMajList").innerHTML=progs.length?progs.slice(0,O.mq?60:12).map(function(p){
+      var f=cat.faculties[facs.indexOf(p.fac)];
+      return '<li><button type="button" data-ou="prog" data-p="'+esc(p.id)+'"><span><span class="rtl">'+esc(loc(p))+'</span><span class="sub rtl">'+esc(loc(f))+' · '+esc(l.uniHours(p.hours))+(p.degree==="diploma"?" · "+esc(l.uniDiploma):"")+'</span></span></button></li>';
+    }).join("")+(!O.mq&&progs.length>12?'<li class="empty">'+esc(l.onbMajMore(progs.length))+'</li>':''):'<li class="empty">'+esc(l.uniNoMatch)+'</li>';
+  }).catch(function(){var x=$("oMajList"); if(x) x.innerHTML='<li class="empty">'+esc(l.uniLoadFail)+'</li>'});
+}
+
+/* ---------- step 3 for students of a verified plan: this semester's courses, from the official plan ---------- */
+function onbPlanHtml(){
+  var l=L(), o=l.onb, prog=onbProg();
+  return '<h2>'+esc(l.onbPlanH)+'</h2><p class="small" id="oPicked">'+esc(o.picked(O.picks.length))+'</p><p class="soft small" style="margin:-4px 0 10px">'+esc(l.onbPlanSrc(loc(prog)))+'</p>'+
+    '<div class="field"><input type="search" id="oPlanQ" autocomplete="off" placeholder="'+esc(l.onbPlanQ)+'" aria-label="'+esc(l.onbPlanQ)+'" value="'+esc(O.pq)+'"></div>'+
+    '<div id="oPlanList">'+onbPlanList()+'</div>'+
+    '<div class="row c" style="margin-top:14px"><div class="field"><input type="text" id="oCustom" placeholder="'+esc(o.customP)+'" aria-label="'+esc(o.customP)+'"></div><button class="btn sm" type="button" id="oAdd">'+esc(o.addCustom)+'</button></div>';
+}
+function onbPlanList(){
+  var l=L(), prog=onbProg(), cat=catCache[O.uni.cat]; if(!prog) return "";
+  var gs=(prog.groups||[]).map(function(g,i){return {g:g,i:i}}).filter(function(x){return x.g.g!=="remedial"}).sort(function(a,b){return (GROUP_ORDER.indexOf(a.g.g)-GROUP_ORDER.indexOf(b.g.g))||(a.i-b.i)});
+  var out=gs.map(function(x){
+    var g=x.g, ids=g.c.filter(function(id){var c=cat.courses[id]||{}; return matches((c.en||"")+" "+(c.ar||"")+" "+id,O.pq)});
+    if(!ids.length) return "";
+    return '<div class="catg"><h4>'+esc((loc(g.label)||l.grp[g.g]||l.grp.other)+" · "+l.kind[g.k])+'</h4><div class="chips">'+ids.map(function(id){
+      var c=cat.courses[id]||{}, n=loc(c)||id;
+      return '<button type="button" data-pc="'+esc(id)+'" title="'+esc(id+" · "+(c.cr||"?")+" "+l.crH)+'" aria-pressed="'+(O.picks.indexOf(n)>=0)+'">'+esc(n)+'</button>';
+    }).join("")+'</div></div>';
+  }).join("");
+  var custom=O.picks.filter(function(n){return !O.ids[n]});
+  if(custom.length) out+='<div class="catg"><div class="chips">'+custom.map(function(n){return '<button type="button" data-pick="'+esc(n)+'" aria-pressed="true">'+esc(n)+'</button>'}).join("")+'</div></div>';
+  return out||'<p class="empty">'+esc(l.uniNoMatch)+'</p>';
+}
+
+/* Save the university choice into the tracker's state (used by full onboarding and by "university" mode). */
+function onbSaveUni(){
+  if(O.stage!==2) return;
+  var prev=state.uni||{}, keep=O.uni&&prev.dom===O.uni.dom&&(O.pid?prev.pid===O.pid:prev.src!=="cat"), prog=onbProg();
+  if(O.uni) state.uni={cc:O.country,dom:O.uni.dom,uname:O.uni.name,cat:O.uni.cat||"",pid:O.pid||(keep?prev.pid||"":""),src:O.pid?"cat":(keep?prev.src||"":""),st:keep?(prev.st||{}):{},perSem:prev.perSem||15};
+  else state.uni={cc:O.country,perSem:prev.perSem||15,st:{}};
+  O.picks.forEach(function(n){var id=O.ids[n]; if(id&&state.uni.st[id]!=="d") state.uni.st[id]="n"});
+  state.profile=state.profile||{};
+  state.profile.stage=2;
+  var vc=O.uni&&catFor(O.uni.dom);
+  state.profile.uniName=O.uni?(vc?loc(vc.name):O.uni.name):O.uniName.trim();
+  state.profile.major=prog?loc(prog):O.major.trim();
+  state.tutor=state.tutor||{}; state.tutor.level="uni"; if(state.profile.major) state.tutor.major=state.profile.major;
+  state.uniNudgeOff=true;
 }
 function onbErr(m){var e=$("onbErr"); e.textContent=m; e.hidden=false}
 $("onbStep").addEventListener("click",function(e){
+  var u=e.target.closest("[data-ou]");
+  if(u){
+    var a=u.dataset.ou;
+    if(a==="uni"){var r=uniCountry[O.country][+u.dataset.i], c=catFor(r[1]); O.uni={dom:r[1],name:r[0],cat:c?c.id:""}; O.pid=""; O.mq=""; O.majOther=false; O.picks=[]; O.ids={}}
+    else if(a==="chuni"){O.uni=null; O.pid=""; O.uq=""; O.picks=[]; O.ids={}}
+    else if(a==="other"){O.uniOther=true; O.uni=null; O.pid=""}
+    else if(a==="unilist") O.uniOther=false;
+    else if(a==="prog"){O.pid=u.dataset.p; O.picks=[]; O.ids={}; var pr=onbProg(); if(pr) O.major=loc(pr)}
+    else if(a==="chprog"){O.pid=""; O.mq=""; O.picks=[]; O.ids={}}
+    else if(a==="majother"){O.majOther=true; O.pid=""}
+    else if(a==="majlist") O.majOther=false;
+    renderOnb();
+    var f=$("oMajQ")||$("oMajor")||$("oUniQ")||$("oUniName"); if(f&&a!=="prog") f.focus(); else $("onbNext").focus();
+    return;
+  }
+  var pc=e.target.closest("[data-pc]");
+  if(pc){
+    var cat=catCache[O.uni.cat], id=pc.dataset.pc, n=loc(cat.courses[id])||id, k=O.picks.indexOf(n);
+    if(k>=0){O.picks.splice(k,1); delete O.ids[n]} else if(O.picks.length<12){O.picks.push(n); O.ids[n]=id} else return;
+    pc.setAttribute("aria-pressed",String(k<0)); $("oPicked").textContent=L().onb.picked(O.picks.length);
+    return;
+  }
   var b=e.target.closest("[data-of]");
   if(b){O[b.dataset.of]=+b.dataset.ov; qa('[data-of="'+b.dataset.of+'"]',$("onbStep")).forEach(function(x){x.setAttribute("aria-pressed",String(x===b))}); return}
   var p=e.target.closest("[data-pick]");
@@ -2017,15 +2122,19 @@ $("onbStep").addEventListener("input",function(e){
   var t=e.target;
   if(t.id==="oName") O.name=t.value.slice(0,30);
   else if(t.id==="oMajor") O.major=t.value.slice(0,60);
+  else if(t.id==="oUniName") O.uniName=t.value.slice(0,120);
+  else if(t.id==="oUniQ"){O.uq=t.value; clearTimeout(onbTyping); onbTyping=setTimeout(onbFillUnis,150)}
+  else if(t.id==="oMajQ"){O.mq=t.value; clearTimeout(onbTyping); onbTyping=setTimeout(onbFillProgs,150)}
+  else if(t.id==="oPlanQ"){O.pq=t.value; clearTimeout(onbTyping); onbTyping=setTimeout(function(){var x=$("oPlanList"); if(x) x.innerHTML=onbPlanList()},150)}
   else if(t.id==="oCountry") O.country=t.value;
   else if(t.id==="oPray") O.pray=t.checked;
   else if(t.id==="oHours"){O.hours=+t.value; $("oHoursOut").textContent=dur(O.hours*2)}
   else if(t.id==="oOff") O.off=+t.value;
   else if(t.dataset.od) O.dates[t.dataset.od].date=t.value;
 });
-$("onbStep").addEventListener("change",function(e){var t=e.target; if(t.id==="oCountry") O.country=t.value; if(t.id==="oPray") O.pray=t.checked; if(t.id==="oOff") O.off=+t.value});
+$("onbStep").addEventListener("change",function(e){var t=e.target; if(t.id==="oCountry"){O.country=t.value; if(O.stage===2&&O.step===1){O.uni=null; O.pid=""; O.uq=""; O.uniOther=false; renderOnb(); $("oCountry").focus()}} if(t.id==="oPray") O.pray=t.checked; if(t.id==="oOff") O.off=+t.value});
 $("onbStep").addEventListener("keydown",function(e){if(e.target.id==="oCustom"&&e.key==="Enter"){e.preventDefault(); $("oAdd").click()}});
-$("onbBack").onclick=function(){if(O.step>0){O.step--; renderOnb()}};
+$("onbBack").onclick=function(){if(O.step>onbSteps()[0]){O.step--; renderOnb()}};
 $("onbX").onclick=function(){$("onb").hidden=true; if(location.hash==="#start") history.replaceState(null,"",location.pathname+location.search); go()};
 $("onbDemo").onclick=function(){
   loadDemo(); state.onboarded=true; state.profile=Object.assign(state.profile||{},{name:O.name}); save(); renderForm(); build(true);
@@ -2033,7 +2142,19 @@ $("onbDemo").onclick=function(){
 };
 $("onbNext").onclick=function(){
   var o=L().onb;
+  var l=L();
   if(O.step===0&&O.stage<0){onbErr(state.lang==="en"?"Choose your stage.":"اختر مرحلتك."); return}
+  if(O.step===1&&O.stage===2){
+    if(!O.uni&&!(O.uniOther&&O.uniName.trim())){onbErr(l.eUni); return}
+    if(!O.pid&&!O.major.trim()){onbErr(l.eMaj); return}
+  }
+  if(O.mode==="uni"){
+    if(O.step===1&&onbPlanOn()){O.step=2; renderOnb(); return}
+    onbSaveUni(); save(); $("onb").hidden=true;
+    if(location.hash==="#stats") go(); else location.hash="stats";
+    toast(l.onbSaved); setTimeout(function(){var g=$("gradSec"); if(g&&!g.hidden) g.scrollIntoView({behavior:"smooth",block:"start"})},120);
+    return;
+  }
   if(O.step===2&&!O.picks.length){onbErr(o.eSubs); return}
   if(O.step===3){
     var t=today(), bad=O.picks.some(function(n){var d=O.dates[n]; if(!d||!d.date) return true; var x=diffDays(t,parse(d.date)); return isNaN(x)||x<1||x>120});
@@ -2045,18 +2166,29 @@ $("onbNext").onclick=function(){
 function finishOnb(){
   var l=L();
   state.profile={name:O.name.trim(),stage:O.stage,country:O.country,branch:O.branch,major:O.major.trim(),pray:O.pray,time:O.time};
+  if(O.stage===2) onbSaveUni();
   state.subjects=[]; state.done={}; state.bank={}; state.demo=false;
   state.cards=state.cards.filter(function(c){return !c.demo});
   O.picks.forEach(function(n){var d=O.dates[n]; addSubject({name:n,date:d.date,diff:d.diff,ready:0,ch:6})});
   state.hours=O.hours; state.off=O.off; state.onboarded=true; state.gpa.rows=[];
-  state.tutor=Object.assign(state.tutor||{},{level:O.stage===2?"uni":"school",major:O.stage===2?O.major.trim():"",course:O.picks[0]||""});
+  state.tutor=Object.assign(state.tutor||{},{level:O.stage===2?"uni":"school",major:O.stage===2?(state.profile.major||""):"",course:O.picks[0]||""});
   save(); renderForm(); build(true);
   $("onb").hidden=true; location.hash="today"; renderAll(); celebrate();
   showModal("owl",l.onb.done,l.onb.doneText);
 }
 
 /* ================= TODAY EXTRAS: greeting, hijri, prayer, exam eve ================= */
+function renderUniNudge(){
+  var box=$("uniNudge"), l=L(), show=IS_WEB&&state.onboarded&&!state.demo&&isUniStudent()&&!(state.uni&&state.uni.dom)&&!state.uniNudgeOff;
+  box.hidden=!show; if(!show) return;
+  box.innerHTML='<div style="flex:1 1 260px"><b>'+esc(l.uniNudgeH)+'</b><p style="margin:4px 0 0">'+esc(l.uniNudgeP)+'</p></div><div class="actions"><button class="btn sm primary" type="button" data-nudge="go">'+esc(l.uniNudgeBtn)+'</button><button class="btn sm ghost" type="button" data-nudge="later">'+esc(l.uniNudgeLater)+'</button></div>';
+}
+document.addEventListener("click",function(e){
+  var b=e.target.closest("[data-nudge]"); if(!b) return;
+  if(b.dataset.nudge==="go") openOnb("uni"); else{state.uniNudgeOff=true; save(); renderUniNudge()}
+});
 function renderTodayExtras(){
+  renderUniNudge();
   var l=L(), p=state.profile||{}, h=new Date().getHours(), g=l.greet[h<12?0:h<21?1:2];
   $("greet").textContent=(p.name?l.greetName(g,p.name):g)+(state.lang==="en"?" · ":" · ")+dayFmt(today());
   $("hijri").textContent=hijri(new Date());
@@ -2089,6 +2221,7 @@ function renderProfile(){
     '<div><label for="pName">'+esc(l.profName)+'</label><input type="text" id="pName" value="'+esc(p.name||"")+'" autocomplete="given-name"></div>'+
     '<div><label for="pCountry">'+esc(l.profCountry)+'</label><select id="pCountry">'+COUNTRIES.map(function(c){return '<option value="'+c[0]+'"'+(c[0]===(p.country||"JO")?" selected":"")+'>'+esc(cName(c))+'</option>'}).join("")+'</select></div>'+
     '<div><span class="lab">'+esc(l.profTime)+'</span><div class="seg">'+l.onb.times.map(function(x,i){return '<button type="button" data-pt="'+i+'" aria-pressed="'+(i===(p.time==null?1:p.time))+'">'+esc(x)+'</button>'}).join("")+'</div></div></div>'+
+    (IS_WEB&&isUniStudent()?'<div class="chosen" style="margin-top:14px"><div><span class="soft small">'+esc(l.profUni)+'</span><b class="rtl">'+esc((p.uniName||(state.uni&&state.uni.uname))?(p.uniName||state.uni.uname)+(p.major?" · "+p.major:""):l.profUniNone)+'</b></div><button class="btn sm ghost" type="button" data-u2="uni">'+esc(l.onbChange)+'</button></div>':'')+
     '<div class="row c" style="margin-top:14px;justify-content:space-between"><label class="row c" style="gap:10px;margin:0;color:var(--ink)"><input type="checkbox" id="pPray"'+(p.pray?" checked":"")+' style="width:20px;height:20px;accent-color:var(--ink)">'+esc(l.profPray)+'</label><button class="btn sm ghost" type="button" id="pRedo">'+esc(l.profRedo)+'</button></div>';
 }
 document.addEventListener("input",function(e){
@@ -2103,7 +2236,204 @@ document.addEventListener("change",function(e){
 document.addEventListener("click",function(e){
   var b=e.target.closest("[data-pt]"); if(b){state.profile=state.profile||{}; state.profile.time=+b.dataset.pt; save(); qa("[data-pt]").forEach(function(x){x.setAttribute("aria-pressed",String(x===b))}); return}
   if(e.target.id==="pRedo") openOnb();
+  if(e.target.closest("[data-u2]")) openOnb("uni");
 });
+/* ================= Free AI on the student's device: an open Hugging Face model, no key, no server =================
+   Every AI feature (chat, tutor, quizzes, lens, translation, reports, timetable import) calls `sample()`.
+   On the website, `sample` is this local engine unless the student adds their own Claude key for higher quality.
+   The model (Qwen3.5, Apache-2.0, vision + 201 languages) runs in ai-worker.js with Transformers.js:
+   it downloads once from Hugging Face, stays in the browser cache, then works offline. Nobody pays for it.
+   "fast" (0.8B) runs on every device; "better" (2B) is offered on computers with a graphics card (WebGPU). */
+var LAI_MODELS={
+  fast:{id:"onnx-community/Qwen3.5-0.8B-ONNX-OPT",rev:"9a4c21d8f724176b0a7edaaed36303044451886e",size:700},
+  better:{id:"onnx-community/Qwen3.5-2B-ONNX-OPT",rev:"ed446636739bf426e73c5a00714fd8e010d36c21",size:1600,gpu:true}
+};
+var LAI={pick:"fast",id:"",rev:"",size:0,gpu:null,
+  st:"idle",loaded:0,total:0,device:"",err:"",w:null,ready:null,chain:Promise.resolve(),seq:0,jobs:{},cached:null,ask:null};
+function laiSetModel(k){
+  var m=LAI_MODELS[k]||LAI_MODELS.fast; LAI.pick=LAI_MODELS[k]?k:"fast"; LAI.id=m.id; LAI.rev=m.rev; LAI.size=m.size; LAI.cached=null;
+}
+try{laiSetModel(localStorage.getItem("younis.lai")||"fast")}catch(e){laiSetModel("fast")}
+/* Does this device have a usable graphics card for the browser (WebGPU)? Checked once, quietly. */
+function laiGpu(){
+  if(LAI.gpu!==null) return Promise.resolve(LAI.gpu);
+  if(!navigator.gpu){LAI.gpu=false; return Promise.resolve(false)}
+  return navigator.gpu.requestAdapter().then(function(a){LAI.gpu=!!a; return LAI.gpu},function(){LAI.gpu=false; return false});
+}
+function laiChoose(k){
+  if(k===LAI.pick||!LAI_MODELS[k]) return;
+  if(LAI.w){LAI.w.terminate(); LAI.w=null}
+  if(LAI.ask) LAI.ask.no({code:"cancelled"});
+  var r=LAI.ready; LAI.ready=null; if(r) r.no({code:"cancelled"});
+  Object.keys(LAI.jobs).forEach(function(j){LAI.jobs[j].no({code:"cancelled"}); delete LAI.jobs[j]});
+  LAI.st="idle"; LAI.err=""; LAI.device="";
+  laiSetModel(k); try{localStorage.setItem("younis.lai",k)}catch(e){}
+  laiBar(); renderAiKey();
+}
+var AI_WORKER="js/ai-worker.js?v=645fbc1210";   // the build adds ?v=<hash>
+function laiSupported(){
+  try{return IS_WEB&&typeof Worker==="function"&&typeof WebAssembly==="object"&&"caches" in window&&typeof TextDecoderStream!=="undefined"}catch(e){return false}
+}
+/* Is the model already in this browser? (Transformers.js keeps it in Cache Storage) */
+function laiIsCached(){
+  if(LAI.cached!==null) return Promise.resolve(LAI.cached);
+  return caches.open("transformers-cache").then(function(c){return c.keys()}).then(function(keys){
+    LAI.cached=keys.some(function(r){return r.url.indexOf(LAI.id)>=0&&/decoder_model_merged/.test(r.url)});
+    return LAI.cached;
+  }).catch(function(){return false});
+}
+function laiSlowNet(){var c=navigator.connection; return !!(c&&(c.saveData||c.type==="cellular"||/(^|-)(2g|3g)$/.test(c.effectiveType||"")))}
+function laiWorker(){
+  if(LAI.w) return LAI.w;
+  LAI.w=new Worker(AI_WORKER,{type:"module"});
+  LAI.w.onmessage=function(e){
+    var m=e.data||{}, job=LAI.jobs[m.id];
+    if(m.type==="progress"){LAI.loaded=m.loaded; LAI.total=m.total; laiBar()}
+    else if(m.type==="ready"){LAI.st="ready"; LAI.device=m.device; LAI.cached=true; laiBar(); renderAiKey(); if(LAI.ready) LAI.ready.ok()}
+    else if(m.type==="tok"&&job){job.text+=m.text; if(job.onText) job.onText({text:job.text,delta:m.text})}
+    else if(m.type==="done"&&job){delete LAI.jobs[m.id]; job.ok({text:job.text||m.text,truncated:!!m.truncated})}
+    else if(m.type==="error"){
+      if(job){delete LAI.jobs[m.id]; job.no({code:m.code||"error",message:m.message,text:job.text})}
+      else if(m.device==="webgpu"&&!LAI.retried){
+        // this graphics card could not start the model: start again on the processor, with the fast model
+        LAI.retried=true; LAI.w.terminate(); LAI.w=null; if(LAI.pick!=="fast") laiSetModel("fast");
+        laiWorker().postMessage({type:"load",id:LAI.id,revision:LAI.rev,prefer:"wasm"});
+      }
+      else laiFail(m.code||"error",m.message);
+    }
+  };
+  LAI.w.onerror=function(e){e.preventDefault&&e.preventDefault(); laiFail("lai_unsupported",String(e.message||""))};
+  return LAI.w;
+}
+function laiFail(code,msg){
+  LAI.st="error"; LAI.err=code;
+  var r=LAI.ready; LAI.ready=null;
+  if(LAI.w){LAI.w.terminate(); LAI.w=null}
+  Object.keys(LAI.jobs).forEach(function(k){LAI.jobs[k].no({code:code,message:msg}); delete LAI.jobs[k]});
+  laiBar(); renderAiKey();
+  if(r) r.no({code:code,message:msg});
+}
+/* Load the model once. On mobile data we ask first: it is a one-time download of about 700 MB. */
+function laiLoad(fromUser){
+  if(LAI.st==="ready") return Promise.resolve();
+  if(LAI.ready) return LAI.ready.p;
+  var d={}; d.p=new Promise(function(ok,no){d.ok=ok; d.no=no}); LAI.ready=d;
+  laiGpu().then(function(gpu){if(LAI_MODELS[LAI.pick].gpu&&!gpu) laiSetModel("fast"); return laiIsCached()}).then(function(cached){
+    if(!cached&&!fromUser&&laiSlowNet()) return new Promise(function(ok,no){LAI.ask={ok:ok,no:no}; LAI.st="ask"; laiBar()});
+  }).then(function(){
+    LAI.ask=null; LAI.st="loading"; LAI.err=""; LAI.loaded=0; LAI.total=0; laiBar(); renderAiKey();
+    laiWorker().postMessage({type:"load",id:LAI.id,revision:LAI.rev,prefer:LAI_MODELS[LAI.pick].gpu?"webgpu":""});
+  }).catch(function(e){LAI.st="idle"; LAI.ask=null; LAI.ready=null; laiBar(); renderAiKey(); d.no(e)});
+  return d.p;
+}
+function laiStopLoading(){if(LAI.st==="loading"||LAI.st==="ask"){if(LAI.ask) LAI.ask.no({code:"cancelled"}); else laiFail("cancelled","")} LAI.st="idle"; LAI.err=""; laiBar(); renderAiKey()}
+function laiDelete(){
+  laiStopLoading(); if(LAI.w){LAI.w.terminate(); LAI.w=null} LAI.st="idle"; LAI.cached=false;
+  return caches.delete("transformers-cache").then(function(){renderAiKey(); toast(L().laiDeleted)});
+}
+
+/* ---------- the bar that shows the one-time download ---------- */
+function mb(n){return Math.round(n/1048576)}
+function laiBar(){
+  var b=$("laiBar"), l=L(); if(!b) return;
+  if(LAI.st==="ask"){
+    b.hidden=false;
+    b.innerHTML='<div class="laiIn"><b>'+esc(l.laiAskH)+'</b><p>'+esc(l.laiAskP(LAI.size))+'</p><div class="actions"><button class="btn sm primary" type="button" data-lai="yes">'+esc(l.laiYes)+'</button><button class="btn sm ghost" type="button" data-lai="later">'+esc(l.laiLater)+'</button></div></div>';
+  }else if(LAI.st==="loading"){
+    var known=LAI.total>50*1048576, pct=known?Math.min(99,Math.floor(LAI.loaded/LAI.total*100)):0;   // small config files come first
+    b.hidden=false;
+    b.innerHTML='<div class="laiIn"><b>'+esc(l.laiLoadingH)+'</b><p>'+esc(known?l.laiLoadingP(pct,mb(LAI.loaded),mb(LAI.total)):l.laiStarting)+'</p>'+
+      '<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'" aria-label="'+esc(l.laiLoadingH)+'"><i style="width:'+pct+'%"></i></div>'+
+      '<p class="soft small">'+esc(l.laiOnce)+'</p><button class="link" type="button" data-lai="stop">'+esc(l.laiCancel)+'</button></div>';
+  }else b.hidden=true;
+}
+document.addEventListener("click",function(e){
+  var b=e.target.closest("[data-lai]"); if(!b) return;
+  var a=b.dataset.lai;
+  if(a==="yes"&&LAI.ask) LAI.ask.ok();
+  else if(a==="later"&&LAI.ask) LAI.ask.no({code:"lai_later"});
+  else if(a==="stop") laiStopLoading();
+  else if(a==="get") laiLoad(true).catch(function(err){if(err&&err.code!=="cancelled") toast(errCopy(err))});
+  else if(a==="del"&&confirm(L().laiDelAsk)) laiDelete();
+});
+
+/* ---------- turn the app's requests into the model's chat format ---------- */
+function laiB64(data,type){var bin=atob(data), a=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) a[i]=bin.charCodeAt(i); return new Blob([a],{type:type||"image/jpeg"})}
+/* A small model has a small window: keep the start and the end of very long texts. */
+function laiFit(s,max){s=String(s); if(s.length<=max) return s; var h=Math.floor(max*0.7); return s.slice(0,h)+"\n…\n"+s.slice(s.length-(max-h))}
+function laiConvert(input,opts){
+  var gpu=LAI.device!=="wasm", budget=gpu?14000:6000, images=[], msgs=[];
+  var list=typeof input==="string"?[{role:"user",content:input}]:input;
+  if(opts.system) msgs.push({role:"system",content:laiFit(opts.system,2500)});
+  var maxImg=gpu?3:1;
+  list.forEach(function(m){
+    if(typeof m.content==="string"){msgs.push({role:m.role,content:m.content}); return}
+    var parts=[];
+    (m.content||[]).forEach(function(c){
+      if(c.type==="text") parts.push({type:"text",text:c.text});
+      else if(c.type==="image"&&c.source&&c.source.type==="base64"&&images.length<maxImg){images.push(laiB64(c.source.data,c.source.media_type)); parts.push({type:"image"})}
+    });
+    msgs.push({role:m.role,content:parts});
+  });
+  // too long: drop the oldest turns (keeping the system prompt and the newest message, and starting on a user turn),
+  // then shorten the longest texts that are left
+  function size(){return msgs.reduce(function(a,m){return a+(typeof m.content==="string"?m.content.length:m.content.reduce(function(b,p){return b+(p.text||"").length},0))},0)}
+  function first(){return msgs.length&&msgs[0].role==="system"?1:0}
+  while(size()>budget&&msgs.length-first()>1){
+    msgs.splice(first(),1);
+    while(msgs.length-first()>1&&msgs[first()].role!=="user") msgs.splice(first(),1);
+  }
+  msgs.forEach(function(m){
+    var over=size()-budget; if(over<=0) return;
+    if(typeof m.content==="string"&&m.content.length>800) m.content=laiFit(m.content,Math.max(800,m.content.length-over));
+    else if(Array.isArray(m.content)) m.content.forEach(function(p){if(p.text&&p.text.length>800){var o=size()-budget; if(o>0) p.text=laiFit(p.text,Math.max(800,p.text.length-o))}});
+  });
+  return {messages:msgs,images:images};
+}
+function laiRun(input,opts){
+  opts=opts||{};
+  if(opts.signal&&opts.signal.aborted) return Promise.reject({code:"cancelled",text:""});
+  var job=LAI.chain.then(function(){return laiLoad(false)}).then(function(){
+    if(opts.signal&&opts.signal.aborted) throw {code:"cancelled",text:""};
+    var gpu=LAI.device!=="wasm", c=laiConvert(input,opts), id=++LAI.seq;
+    var maxTokens=opts.json?(gpu?1200:700):(gpu?1536:768);
+    return new Promise(function(ok,no){
+      var j=LAI.jobs[id]={text:"",onText:opts.onText,ok:ok,no:function(e){no(e)}};
+      if(opts.signal) opts.signal.addEventListener("abort",function(){if(LAI.jobs[id]){LAI.w&&LAI.w.postMessage({type:"stop",id:id}); j.no({code:"cancelled",text:j.text}); delete LAI.jobs[id]}},{once:true});
+      var sampling=opts.json?{temperature:0.2,top_p:0.8,top_k:20,repetition_penalty:1.05}:(c.images.length?{temperature:0.7,top_p:0.8,top_k:20,repetition_penalty:1.05}:{temperature:0.7,top_p:0.8,top_k:20,repetition_penalty:1.1});
+      LAI.w.postMessage({type:"gen",id:id,messages:c.messages,images:c.images,maxTokens:maxTokens,sampling:sampling});
+    });
+  });
+  LAI.chain=job.catch(function(){});   // one request at a time; a failed one doesn't block the next
+  return job;
+}
+/* JSON from a small model: ask plainly, cut the object out of the reply, try once more if it is broken. */
+function laiJsonParse(t){
+  t=String(t||"").replace(/```(?:json)?/gi,"");
+  var a=t.indexOf("{"), b=t.lastIndexOf("}");
+  if(a>=0&&b>a){try{return JSON.parse(t.slice(a,b+1))}catch(e){}
+    try{return JSON.parse(t.slice(a,b+1).replace(/,\s*([}\]])/g,"$1").replace(/[“”]/g,'"'))}catch(e){}}
+  var x=t.indexOf("["), y=t.lastIndexOf("]");
+  if(x>=0&&y>x){try{var arr=JSON.parse(t.slice(x,y+1)); return {items:arr,cards:arr,questions:arr}}catch(e){}}
+  return null;
+}
+function makeLocalSample(){
+  var fn=function(input,opts){return laiRun(input,opts)};
+  fn.json=function(input,opts){
+    var o=Object.assign({},opts||{},{json:true,onText:null}), sys=(o.system?o.system+"\n":"")+"Reply with valid JSON only, no other text.";
+    o.system=sys;
+    return laiRun(input,o).then(function(r){
+      var j=laiJsonParse(r.text); if(j) return j;
+      return laiRun(input,o).then(function(r2){var j2=laiJsonParse(r2.text); if(j2) return j2; throw {code:"invalid_json"}});
+    });
+  };
+  fn.local=true;   // no fn.search: web search needs the Claude key
+  return fn;
+}
+function useLocalAI(){
+  if(!laiSupported()) return false;
+  enableAI(makeLocalSample()); renderAiKey(); return true;
+}
 /* ================= AI: own-key Claude client (website), insights, weekly report, mistake analysis ================= */
 var AK="younis.ak", OLD_AK="younis.ak";
 function getKey(){try{
@@ -2189,7 +2519,7 @@ function enableAI(fn){
   sample=fn; sampleChecked=true;
   $("coach").hidden=false; $("tutorNote").hidden=true; $("tutor").classList.remove("basic");
   document.body.classList.remove("noai");
-  if(route==="lens"||route==="uni") onRoute[route]();   // the key can finish loading after the page drew
+  if(route==="lens"||route==="stats") onRoute[route]();   // the AI can switch on after the page drew
 }
 function activateKey(k,remember,silent){
   var l=L();
@@ -2201,22 +2531,43 @@ function activateKey(k,remember,silent){
 }
 function renderAiKey(){
   var box=$("aiKeyBox"); if(!IS_WEB){box.hidden=true; return}
-  var l=L(), on=!!getKey()&&!!sample; box.hidden=false;
-  box.innerHTML=on?
-    '<div class="row c" style="justify-content:space-between"><div><h3>'+esc(l.aiOn)+'</h3><p class="soft small" style="margin:2px 0 0">'+esc(l.aiPrivacy)+'</p></div><div class="actions"><button class="btn sm" type="button" id="aiTest">'+esc(l.aiTest)+'</button><button class="btn sm ghost" type="button" id="aiRemove">'+esc(l.aiRemove)+'</button></div></div><p class="soft small" id="aiTestOut" style="margin:8px 0 0"></p>':
-    '<h3>'+esc(l.aiKeyH)+'</h3><p class="soft small" style="margin:4px 0 12px">'+esc(l.aiKeyLede)+'</p>'+
-    '<div class="row"><div class="field"><label for="aiKey">'+esc(l.aiKeyL)+'</label><input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" dir="ltr"></div><button class="btn primary" type="button" id="aiSave">'+esc(l.aiActivate)+'</button></div>'+
+  var l=L(), claude=!!getKey()&&!!sample&&!sample.local; box.hidden=false;
+  var keyForm='<div class="row"><div class="field"><label for="aiKey">'+esc(l.aiKeyL)+'</label><input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" dir="ltr"></div><button class="btn" type="button" id="aiSave">'+esc(l.aiActivate)+'</button></div>'+
     '<label class="row c" style="gap:8px;margin:10px 0 0;color:var(--ink);font-size:.9rem"><input type="checkbox" id="aiRemember" style="width:18px;height:18px;accent-color:var(--ink)">'+esc(l.aiRemember)+'</label>'+
     '<p class="soft small" style="margin:10px 0 0">'+esc(l.aiPrivacy)+' <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">'+esc(l.aiGetKey)+'</a></p>';
+  if(claude){
+    box.innerHTML='<div class="row c" style="justify-content:space-between"><div><h3>'+esc(l.aiOn)+'</h3><p class="soft small" style="margin:2px 0 0">'+esc(l.aiPrivacy)+'</p></div><div class="actions"><button class="btn sm" type="button" id="aiTest">'+esc(l.aiTest)+'</button><button class="btn sm ghost" type="button" id="aiRemove">'+esc(l.aiRemove)+'</button></div></div><p class="soft small" id="aiTestOut" style="margin:8px 0 0"></p>'+
+      (laiSupported()?'<p class="soft small" style="margin:8px 0 0">'+esc(l.laiBack)+'</p>':'');
+    return;
+  }
+  if(!laiSupported()){
+    box.innerHTML='<h3>'+esc(l.aiKeyH)+'</h3><p class="soft small" style="margin:4px 0 12px">'+esc(l.laiNoSupport)+'</p>'+keyForm;
+    return;
+  }
+  var st=LAI.st, line, act="";
+  if(st==="ready"){line=l.laiReady(LAI.device==="webgpu"); act='<button class="btn sm ghost" type="button" data-lai="del">'+esc(l.laiDel)+'</button>'}
+  else if(st==="loading"||st==="ask"){line=l.laiLoadingH; act='<button class="btn sm ghost" type="button" data-lai="stop">'+esc(l.laiCancel)+'</button>'}
+  else if(st==="error"&&LAI.err!=="cancelled"){line=errCopy({code:LAI.err}); act='<button class="btn sm" type="button" data-lai="get">'+esc(l.laiRetry)+'</button>'}
+  else{line=LAI.cached?l.laiCached:l.laiAuto(LAI.size); act=LAI.cached?"":'<button class="btn sm" type="button" data-lai="get">'+esc(l.laiGetNow)+'</button>'}
+  var gpuOk=LAI.gpu!==false, busy=st==="loading"||st==="ask";
+  var models='<div style="margin-top:12px"><span class="lab" id="laiModelL">'+esc(l.laiModelQ)+'</span><div class="seg" role="group" aria-labelledby="laiModelL">'+
+    ["fast","better"].map(function(k){var m=LAI_MODELS[k], off=(m.gpu&&!gpuOk)||busy; return '<button type="button" data-laim="'+k+'" aria-pressed="'+(LAI.pick===k)+'"'+(off?" disabled":"")+'>'+esc(l.laiModel[k](m.size))+'</button>'}).join("")+'</div>'+
+    '<p class="soft small" style="margin:6px 0 0">'+esc(gpuOk?l.laiModelHint:l.laiModelNoGpu)+'</p></div>';
+  box.innerHTML='<div class="row c" style="justify-content:space-between;gap:10px"><div style="flex:1 1 260px"><h3>'+esc(l.laiH)+' <span class="vtag">'+esc(l.laiFree)+'</span></h3>'+
+    '<p class="soft small" style="margin:4px 0 0">'+esc(l.laiLede)+'</p><p style="margin:8px 0 0" role="status">'+esc(line)+'</p></div><div class="actions">'+act+'</div></div>'+models+
+    '<details class="aiMore"><summary>'+esc(l.laiClaudeH)+'</summary><p class="soft small" style="margin:6px 0 12px">'+esc(l.laiClaudeLede)+'</p>'+keyForm+'</details>';
+  if(LAI.cached===null) laiIsCached().then(function(){if(LAI.st==="idle") renderAiKey()});
+  if(LAI.gpu===null) laiGpu().then(function(){renderAiKey()});
 }
 document.addEventListener("click",function(e){
+  var mb=e.target.closest("[data-laim]"); if(mb){laiChoose(mb.dataset.laim); return}
   var id=e.target.id, l=L();
   if(id==="aiSave"){
     var k=($("aiKey").value||"").trim();
     if(!/^sk-ant-[A-Za-z0-9_\-]{20,}$/.test(k)){toast(l.aiBadFormat); return}
     activateKey(k,$("aiRemember").checked,false); return;
   }
-  if(id==="aiRemove"){clearKey(); sample=null; tutorOff(); renderAiKey(); toast(l.aiRemoved); return}
+  if(id==="aiRemove"){clearKey(); sample=null; if(!useLocalAI()) tutorOff(); renderAiKey(); toast(l.aiRemoved); return}
   if(id==="aiTest"&&sample){
     var out=$("aiTestOut"); out.textContent=l.tThinking; e.target.disabled=true;
     sample("Reply with the single word: OK",{effort:"low",maxTokens:2000}).then(function(){out.textContent=l.aiTestOk},function(err){out.textContent=errCopy(err)}).then(function(){e.target.disabled=false});
@@ -2344,9 +2695,20 @@ function chatSystem(useFiles){
     "10. When planning helps, use their real courses and exam dates above, and point to the platform's tools (plan, focus room, flashcards, mistake notebook, tutor)."
   ].join("\n")+(notes?"\n\nThe student's own course material. Use it first when it is relevant, and say when an answer comes from it:\n\"\"\"\n"+notes+"\n\"\"\"":"");
 }
+/* The small on-device model follows short, plain instructions best (and reads them faster on a phone). */
+function chatSystemLite(useFiles){
+  var p=state.profile||{}, t=today();
+  var courses=(current?current.subs:[]).map(function(s){return s.name+" ("+diffDays(t,s.d)+" days to exam)"}).join("; ");
+  var notes=useFiles?$("tNotes").value.trim().slice(0,2500):"";
+  return "You are Younis (يونس), a kind and accurate study tutor for Arab students."+
+    (p.name?" Student: "+p.name+".":"")+(state.uni&&state.uni.uname?" University: "+state.uni.uname+".":"")+(p.major?" Major: "+p.major+".":"")+(courses?" Courses: "+courses+".":"")+
+    "\nAnswer the question directly first, then explain in short steps or bullets with one example when useful. Be exact; if you are not sure, say so. "+
+    "Reply in the student's language (Arabic by default) and keep scientific terms in English in parentheses. Use simple Markdown: - bullets, 1. steps, **bold**. "+
+    "Help the student learn; do not do graded exams for them."+(notes?"\nThe student's notes:\n"+notes:"");
+}
 function chatRender(){
   var l=L(), log=$("chatLog"), msgs=state.chat;
-  $("chatMode").textContent=sample?l.chatModeAI:l.chatModeLocal;
+  $("chatMode").textContent=sample?(sample.local?l.chatModeFree:l.chatModeAI):l.chatModeLocal;
   $("chatMode").className="chip"+(sample?" st0":"");
   log.innerHTML=msgs.length?msgs.map(function(m,i){
     return '<div class="msg '+(m.role==="user"?"user":"bot")+'">'+(m.role==="user"?'<p>'+esc(m.content).replace(/\n/g,"<br>")+'</p>':renderMd(m.content))+
@@ -2360,12 +2722,12 @@ function chatSend(text){
   text=String(text||"").trim().slice(0,4000); if(!text||chatCtl) return;
   $("chatIn").value=""; chatPush("user",text); chatRender(); markActive();
   if(!sample){chatPush("assistant",localReply(text)); chatRender(); return}
-  var hist=state.chat.slice(-20), sys=chatSystem($("chatFiles").checked);
+  var local=!!sample.local, hist=state.chat.slice(local?-6:-20), sys=local?chatSystemLite($("chatFiles").checked):chatSystem($("chatFiles").checked);
   while(hist.length&&hist[0].role!=="user") hist.shift();
-  var turns=hist.map(function(m,i){return {role:m.role,content:i===0?sys+"\n\n---\nStudent message:\n"+m.content:m.content}});
+  var turns=hist.map(function(m,i){return {role:m.role,content:!local&&i===0?sys+"\n\n---\nStudent message:\n"+m.content:m.content}});
   var log=$("chatLog"), bubble=document.createElement("div"); bubble.className="msg bot"; bubble.innerHTML='<p class="soft">'+esc(L().tThinking)+'</p>'; log.appendChild(bubble); log.scrollTop=log.scrollHeight;
   chatCtl=new AbortController(); $("chatSend").disabled=true; $("chatStop").hidden=false;
-  sample(turns,{signal:chatCtl.signal,cache:false,onText:function(r){bubble.innerHTML=renderMd(r.text); log.scrollTop=log.scrollHeight}})
+  sample(turns,{system:local?sys:undefined,signal:chatCtl.signal,cache:false,onText:function(r){bubble.innerHTML=renderMd(r.text); log.scrollTop=log.scrollHeight}})
     .then(function(r){chatPush("assistant",r.text)})
     .catch(function(e){
       var kept=e&&e.text?e.text:"";
@@ -2456,7 +2818,8 @@ $("ttFile").addEventListener("change",async function(){
 });
 $("impGo").onclick=function(){
   var text=$("impText").value.trim(), l=L(), btn=this; if(text.length<6){toast(l.impEmpty); return}
-  if(!sample){impRows=parseTimetable(text); renderImport(); if(!impRows.length) toast(l.impNone); return}
+  // the exact parser first when the AI is the small on-device model (or absent): instant and never invents dates
+  if(!sample||sample.local){impRows=parseTimetable(text); if(impRows.length||!sample){renderImport(); if(!impRows.length) toast(l.impNone); return}}
   impCtl=new AbortController(); btn.disabled=true; $("impOut").innerHTML='<p class="soft small">'+esc(l.thinking)+'</p>';
   var prompt="Extract every exam from this exam timetable. Today is "+iso(today())+"; if a date has no year, use the nearest future date. Keep course names exactly as written (no codes unless they are the only name).\nTimetable:\n\"\"\"\n"+text.slice(0,15000)+"\n\"\"\"\nReturn JSON only: {\"exams\":[{\"name\":\"course\",\"date\":\"YYYY-MM-DD\"}]}";
   sample.json(prompt,{signal:impCtl.signal,cache:false})
@@ -2626,7 +2989,7 @@ function renderStats(){
   var tests=badgeTests();
   $("badges").innerHTML=l.badges.map(function(b,i){var on=!!state.badges[i]||tests[i]; return '<div class="bdg'+(on?" on":"")+'"><span class="md">'+(on?"★":"☆")+'</span><div><b>'+esc(b[0])+'</b><small>'+esc(b[1])+'</small></div></div>'}).join("");
 }
-onRoute.stats=function(){renderStats(); renderProfile()};
+onRoute.stats=function(){renderStats(); renderGrad(); renderProfile()};
 onRoute.welcome=function(){renderLanding()};
 $("expBtn").onclick=function(){saveFile("exam-plan-backup-"+iso(today())+".json",JSON.stringify(state,null,1)).catch(function(){})};
 $("impFile").addEventListener("change",function(){
@@ -2644,7 +3007,7 @@ $("wipeYes").onclick=function(){
   var lang=state.lang, theme=state.theme;
   state={lang:lang,theme:theme,subjects:[],hours:4,off:-1,done:{},start:null,built:false,updated:Date.now(),scores:[],tutor:{major:"",course:"",topic:""}};
   normalize(); addSubject(); addSubject(); current=null; save(); $("wipeAsk").hidden=true;
-  if(IS_WEB){clearKey(); sample=null; tutorOff(); renderAiKey()} $("result").hidden=true; renderAll(); toast(L().wiped);
+  if(IS_WEB){clearKey(); sample=null; if(!useLocalAI()) tutorOff(); renderAiKey()} $("result").hidden=true; renderAll(); toast(L().wiped);
 };
 
 /* ================= GRADES ================= */
@@ -2731,7 +3094,8 @@ if(window.claude&&typeof window.claude.use==="function"){
     });
   }).catch(function(){});
 }else if(IS_WEB){
-  tutorOff(); var wt=webTts(); if(wt) setupTts(wt); var wd=webDict(); if(wd){dict=wd; wireDictation()}
+  if(!useLocalAI()) tutorOff();   // free on-device AI for everyone; a saved Claude key switches to Claude
+  var wt=webTts(); if(wt) setupTts(wt); var wd=webDict(); if(wd){dict=wd; wireDictation()}
   renderAiKey(); var savedKey=getKey(); if(savedKey) activateKey(savedKey,false,true);
   if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});
 }else{tutorOff(); $("calBtn").hidden=true; $("expBtn").hidden=true}
