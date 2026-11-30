@@ -779,6 +779,22 @@ function runQuiz(base){
     "{\"type\":\"order\",\"q\":\"<instruction>\",\"items\":[\"<first real step>\",\"<second real step>\",\"<third real step>\",\"<fourth real step>\"],\"why\":\"<reason>\"},"+
     "{\"type\":\"short\",\"q\":\"<question answered in one or two sentences>\",\"answer\":\"<model answer>\",\"keys\":[\"<key word>\",\"<key word>\"],\"why\":\"<reason>\"}]}"+
     "\nFor mcq, answer is the index of the correct option (0-3); spread correct answers across positions, with convincing wrong options. For order, list items in the correct order (they are shuffled for the student). For fill, the answer is one or two words. Before fixing each answer, solve the question yourself and confirm it is correct.";
+  // the small on-device model writes in the language of its instructions: give an Arabic student Arabic instructions
+  if(sample&&sample.local&&state.lang!=="en"){
+    var AR={mcq:"اختيار من متعدد",tf:"صح أو خطأ",fill:"إكمال فراغ",match:"توصيل",order:"ترتيب",short:"إجابة قصيرة"};
+    var t=state.tutor||{};
+    prompt="أنت محاضر جامعي خبير. المادة: "+(t.course||"")+". الموضوع: "+(t.topic||"")+"."+($("tNotes").value.trim()?"\nاعتمد على مادة الطالب التالية أولاً:\n"+$("tNotes").value.trim().slice(0,3000):"")+
+      "\n"+(kind!=="quick"?(kind==="final"?"هذا تدريب على الامتحان النهائي الشامل للمادة كلها. ":"هذا تدريب على "+(kind==="first"?"الاختبار الأول":kind==="second"?"الاختبار الثاني":"الامتحان النصفي")+". "):"")+
+      "اكتب اختباراً متنوعاً باللغة العربية الفصحى فيه: "+Object.keys(mix).map(function(k){return mix[k]+" "+AR[k]}).join("، ")+". رتّب الأسئلة من الأسهل إلى الأصعب، وضع المصطلح العلمي بالإنجليزية بين قوسين عند أول ذكر له."+
+      "\nأعد JSON فقط دون أي نص آخر، واستبدل كل <...> بمحتوى حقيقي بالعربية عن الموضوع ولا تنسخه:\n{\"questions\":["+
+      "{\"type\":\"mcq\",\"q\":\"<سؤال>\",\"options\":[\"<خيار>\",\"<خيار>\",\"<خيار>\",\"<خيار>\"],\"answer\":<رقم الخيار الصحيح من 0 إلى 3>,\"why\":\"<السبب>\"},"+
+      "{\"type\":\"tf\",\"q\":\"<عبارة خبرية وليست سؤالاً>\",\"answer\":<true أو false>,\"why\":\"<السبب>\"},"+
+      "{\"type\":\"fill\",\"q\":\"<جملة فيها ____ مكان مصطلح>\",\"answer\":\"<المصطلح الناقص>\",\"why\":\"<السبب>\"},"+
+      "{\"type\":\"match\",\"q\":\"صِل كل مصطلح بمعناه\",\"pairs\":[[\"<مصطلح>\",\"<معناه>\"],[\"<مصطلح>\",\"<معناه>\"],[\"<مصطلح>\",\"<معناه>\"]],\"why\":\"<السبب>\"},"+
+      "{\"type\":\"order\",\"q\":\"رتّب الخطوات التالية\",\"items\":[\"<الخطوة الأولى>\",\"<الخطوة الثانية>\",\"<الخطوة الثالثة>\",\"<الخطوة الرابعة>\"],\"why\":\"<السبب>\"},"+
+      "{\"type\":\"short\",\"q\":\"<سؤال يجاب عنه بجملة أو جملتين>\",\"answer\":\"<الإجابة النموذجية>\",\"keys\":[\"<كلمة أساسية>\",\"<كلمة أساسية>\"],\"why\":\"<السبب>\"}]}"+
+      "\nفي order اكتب الخطوات بترتيبها الصحيح (التطبيق يخلطها للطالب). تأكد من صحة كل إجابة قبل كتابتها.";
+  }
   var sys=state.lang==="en"?"You write exam questions in English.":"أنت تكتب أسئلة امتحانات جامعية باللغة العربية الفصحى. اكتب كل الأسئلة والخيارات والإجابات والشرح بالعربية، وضع المصطلح العلمي بالإنجليزية بين قوسين عند أول ذكر له.";
   sample.json(prompt,{system:sys,signal:tctl.signal,cache:false,modelTier:"complex"})
     .then(function(d){
