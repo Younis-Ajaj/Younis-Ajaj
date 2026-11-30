@@ -189,6 +189,7 @@ function sse(text) {
   check('free model: the quiz is built from the topic glossary with all six types', nq === 6 && types === 'mcq,tf,fill,match,order,short', nq + ': ' + types);
   const qtext = await p.textContent('#quiz');
   check('free model: every question is about the topic (glossary terms, no template text)', ['Null hypothesis', 'Significance level', 'P-value', 'Type I error'].filter(t => qtext.includes(t)).length >= 3 && qtext.includes('ما المقصود بـ') && !qtext.includes('Topic') && !/<[^>]+>/.test(qtext));
+  check('free model: a reply that stops at 4 terms is continued to 6 (the extra terms reach the quiz)', qtext.includes('Type I error') && qtext.includes('Type II error'));
   check('free model: the ordering question uses the real steps of the topic', (await p.textContent('#quiz .q[data-qt="order"]')).includes('Choose the significance level'));
   check('exam types follow the university: first 20%, second 20%, final 50%', (await p.$$eval('#examType option', os => os.map(o => o.textContent).join('|'))) === 'اختبار سريع|الاختبار الأول (20%)|الاختبار الثاني (20%)|الامتحان النهائي الشامل (50%)', await p.$$eval('#examType option', os => os.map(o => o.textContent).join('|')));
   await p.evaluate(() => { document.querySelectorAll('#quiz .q select').forEach(s => { s.value = s.dataset.mj !== undefined ? s.dataset.mj : s.dataset.oj }) });
