@@ -132,8 +132,13 @@ for f in sorted((DATA / "catalog").glob("*.json")):
         continue
     c = json.loads(f.read_text(encoding="utf8"))
     _sh.copy(f, OUT / "data" / "catalog" / f.name)
-    cat_index.append({"id": c["id"], "dom": c["domain"], "cc": c["country"], "name": c["name"],
-                      "programs": len(c["programs"]), "fetched": c["fetched"]})
+    entry = {"id": c["id"], "dom": c["domain"], "cc": c["country"], "name": c["name"],
+             "programs": len(c["programs"]), "fetched": c["fetched"]}
+    # the university's own academic system (grades, exam weights, attendance), from its official regulations
+    sys_file = DATA / "systems" / (c["domain"] + ".json")
+    if sys_file.exists():
+        entry["sys"] = json.loads(sys_file.read_text(encoding="utf8"))
+    cat_index.append(entry)
 (OUT / "data" / "catalog" / "index.json").write_text(json.dumps(cat_index, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
 
 # ---- cache busting: every script URL carries a hash of its content, so a new deploy can never

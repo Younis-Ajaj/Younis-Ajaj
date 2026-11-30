@@ -274,6 +274,7 @@
             <div style="margin-top:12px"><label for="tFile" data-t="fileL"></label><input type="file" id="tFile" multiple accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.csv"><p class="soft small" id="fileMsg" style="margin:4px 0 0" aria-live="polite"></p></div>
             <div style="margin-top:10px"><div class="row c" style="justify-content:space-between"><label for="tNotes" data-t="notesL" style="margin:0"></label><button class="mic" type="button" data-ta="aMic" data-mic="tNotes" hidden><svg><use href="#i-mic"/></svg></button></div><textarea id="tNotes" style="margin-top:5px"></textarea></div>
             <div class="tools" id="tools"></div>
+            <div class="row c" style="margin-top:12px;gap:8px"><label for="examType" class="soft small" style="margin:0" data-t="examTypeL"></label><select id="examType" style="width:auto;min-height:38px"></select><span class="soft small" id="examTypeNote"></span></div>
             <div class="row c ai-only" style="margin-top:12px"><label class="row c" style="gap:8px;margin:0;color:var(--ink)"><input type="checkbox" id="examMode"><span data-t="examMode"></span></label><select id="examMin" style="width:auto;min-height:38px" data-ta="minutes"><option value="10">10</option><option value="15" selected>15</option><option value="25">25</option><option value="40">40</option></select><span class="soft small" data-t="minutes"></span></div>
           </div>
           <p class="error" id="tError" role="alert" hidden></p>
@@ -370,6 +371,7 @@
         <div class="grid g2">
           <div class="sheet tape">
             <h3 data-t="gradeH"></h3>
+            <div id="gSys"></div>
             <div class="row" style="margin-top:10px">
               <div class="field"><label for="gNow" data-t="gNow"></label><input type="number" id="gNow" inputmode="decimal" min="0" max="100"></div>
               <div class="field"><label for="gFinal" data-t="gFinal"></label><input type="number" id="gFinal" inputmode="decimal" min="1" max="100"></div>
@@ -378,6 +380,7 @@
           </div>
           <div class="sheet tape pink">
             <h3 data-t="gpaH"></h3>
+            <p class="soft small" id="gpaSys" style="margin:6px 0 0"></p>
             <div id="gpaRows" style="margin-top:10px"></div>
             <button class="btn sm ghost" id="gpaAdd" type="button" data-t="gpaAdd"></button>
             <div class="row c" style="margin-top:14px;justify-content:space-between;align-items:center">

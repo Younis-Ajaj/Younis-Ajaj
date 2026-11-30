@@ -177,7 +177,7 @@ function onbUniHtml(){
   var l=L(), o=l.onb, c=O.uni&&catFor(O.uni.dom);
   var h='<h2>'+esc(l.onbUniH)+'</h2><div style="margin-top:10px"><label for="oCountry">'+esc(o.countryL)+'</label><select id="oCountry">'+COUNTRIES.map(function(x){return '<option value="'+x[0]+'"'+(x[0]===O.country?" selected":"")+'>'+esc(cName(x))+'</option>'}).join("")+'</select></div>';
   h+='<div class="onbf"><span class="lab" id="oUniLab">'+esc(l.onbUniL)+'</span>';
-  if(O.uni) h+=onbChosen(c?loc(c.name):O.uni.name,O.uni.dom,!!c,"chuni");
+  if(O.uni) h+=onbChosen(c?loc(c.name):O.uni.name,O.uni.dom,!!c,"chuni")+'<p class="soft small" style="margin:6px 0 0">'+esc(c&&c.sys?l.onbSysVer:l.onbSysTpl)+'</p>';
   else if(O.uniOther) h+='<input type="text" id="oUniName" maxlength="120" autocomplete="organization" aria-labelledby="oUniLab" placeholder="'+esc(l.onbUniName)+'" value="'+esc(O.uniName)+'"><button class="link" type="button" data-ou="unilist">'+esc(l.onbUniList)+'</button>';
   else h+='<input type="search" id="oUniQ" autocomplete="off" aria-labelledby="oUniLab" aria-controls="oUniList" placeholder="'+esc(l.onbUniP)+'" value="'+esc(O.uq)+'"><ul class="pick onbpick" id="oUniList" aria-labelledby="oUniLab"><li class="empty">'+esc(l.onbLoading)+'</li></ul><button class="link" type="button" data-ou="other">'+esc(l.onbUniOther)+'</button>';
   h+='</div>';

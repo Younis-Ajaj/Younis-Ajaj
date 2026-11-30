@@ -118,32 +118,60 @@ $("wipeYes").onclick=function(){
 
 /* ================= GRADES ================= */
 var LETTERS=[["A",4],["A-",3.7],["B+",3.3],["B",3],["B-",2.7],["C+",2.3],["C",2],["C-",1.7],["D+",1.3],["D",1],["F",0]];
+function renderGradeSys(){
+  var s=uniSys(), l=L(), box=$("gSys"); if(!box) return;
+  if(!s){box.innerHTML=""; return}
+  var g=state.grade.parts||{};
+  box.innerHTML='<p class="soft small" style="margin:6px 0 0">'+esc(l.gSysLede(sysName(s)))+'</p><div class="row" style="margin-top:8px">'+
+    s.assess.filter(function(a){return a.k!=="final"}).map(function(a){return '<div class="field"><label for="gp_'+a.k+'">'+esc(l.assessK[a.k])+' / '+a.w+'</label><input type="number" id="gp_'+a.k+'" data-gp="'+a.k+'" min="0" max="'+a.w+'" step="0.5" inputmode="decimal" value="'+esc(g[a.k]==null?"":g[a.k])+'"></div>'}).join("")+'</div>';
+}
 function renderGrade(){
-  var l=L(), g=state.grade, out=$("gOut");
+  var l=L(), g=state.grade, out=$("gOut"), s=uniSys();
+  renderGradeSys();
+  if(s){
+    var parts=g.parts||{}, sum=0, any=false;
+    s.assess.forEach(function(a){if(a.k!=="final"&&parts[a.k]!==""&&parts[a.k]!=null){sum+=Math.min(a.w,Math.max(0,+parts[a.k]||0)); any=true}});
+    if(any){g.now=String(Math.round(sum*10)/10)}
+    var fin=s.assess.filter(function(a){return a.k==="final"})[0]; if(fin&&!g.finSet) g.fin=String(fin.w);   // the university's final-exam weight, until the student types their own
+  }
   if($("gNow").value!==String(g.now)) $("gNow").value=g.now;
   if($("gFinal").value!==String(g.fin)) $("gFinal").value=g.fin;
   var now=parseFloat(g.now), fin=parseFloat(g.fin);
   if(isNaN(now)||isNaN(fin)||fin<=0||now<0){out.innerHTML=""; return}
-  out.innerHTML=[50,60,70,80,90].map(function(t){
+  var passPct=s?(s.kind==='numeric'?(s.higher===false?null:Math.round(s.pass/s.max*100)):s.passCourse):null, targets=[50,60,70,80,90];
+  if(passPct&&targets.indexOf(passPct)<0) targets.push(passPct); targets.sort(function(a,b){return a-b});
+  out.innerHTML=targets.map(function(t){
     var nd=Math.round((t-now)*10)/10, st=nd<=0?0:nd>fin?2:1;
     var txt=nd<=0?l.gHave:nd>fin?l.gNo:l.gNeed(nd,fin,Math.round(nd/fin*100));
-    return '<li><strong>'+l.gFor(t)+'</strong><span class="chip st'+st+'">'+txt+'</span></li>';
+    return '<li><strong>'+(passPct&&t===passPct?l.gPass(t):l.gFor(t))+'</strong><span class="chip st'+st+'">'+txt+'</span></li>';
   }).join("");
 }
-["gNow","gFinal"].forEach(function(id){$(id).addEventListener("input",function(){state.grade={now:$("gNow").value,fin:$("gFinal").value}; save(); renderGrade()})});
+["gNow","gFinal"].forEach(function(id){$(id).addEventListener("input",function(){state.grade.now=$("gNow").value; state.grade.fin=$("gFinal").value; if(id==="gNow") state.grade.parts={}; else state.grade.finSet=true; save(); renderGrade()})});
+$("gSys").addEventListener("input",function(e){var k=e.target.dataset.gp; if(!k) return; state.grade.parts=state.grade.parts||{}; state.grade.parts[k]=e.target.value; save(); renderGrade(); var el=$("gp_"+k); if(el){el.focus(); var v=el.value; el.value=""; el.value=v}});
 function renderGpa(full){
-  var l=L(), G=state.gpa;
+  var l=L(), G=state.gpa, S=uniSys(), num=!!S&&S.kind==="numeric", scale=S&&!num?S.grades:LETTERS.map(function(x){return [x[0],x[0],x[1]]});
+  var top=num?S.max:Math.max.apply(null,scale.map(function(x){return x[2]}));
+  $("gpaSys").textContent=S?l.gpaSysNote(sysName(S)):"";
   if(!G.rows.length){state.subjects.filter(function(s){return s.name.trim()}).forEach(function(s){G.rows.push({name:s.name,cr:3,g:"B"})}); if(!G.rows.length) G.rows.push({name:"",cr:3,g:"B"})}
   if(full!==false) $("gpaRows").innerHTML=G.rows.map(function(r,i){
-    return '<div class="gpa-row"><input type="text" data-gi="'+i+'" data-gf="name" value="'+esc(r.name)+'" placeholder="'+esc(l.gpaName)+'" aria-label="'+esc(l.gpaName)+'"><input type="number" min="0" max="12" data-gi="'+i+'" data-gf="cr" value="'+esc(r.cr)+'" aria-label="'+esc(l.gpaCr)+'"><select data-gi="'+i+'" data-gf="g" aria-label="'+esc(l.aGrade)+'">'+LETTERS.map(function(x){return '<option value="'+x[0]+'"'+(x[0]===r.g?" selected":"")+'>'+x[0]+' · '+x[1].toFixed(1)+'</option>'}).join("")+'</select><button class="x" type="button" data-gx="'+i+'" aria-label="×">×</button></div>';
+    var grade=num?'<input type="number" step="0.1" min="'+(S.min||0)+'" max="'+S.max+'" data-gi="'+i+'" data-gf="m" value="'+esc(r.m==null?"":r.m)+'" aria-label="'+esc(l.aGrade)+'" placeholder="/'+S.max+'">':
+      '<select data-gi="'+i+'" data-gf="g" aria-label="'+esc(l.aGrade)+'">'+scale.map(function(x){return '<option value="'+x[0]+'"'+(x[0]===r.g?" selected":"")+'>'+(state.lang!=="en"&&x[1]!==x[0]?x[1]+' ('+x[0]+')':x[0])+' · '+x[2].toFixed(2)+'</option>'}).join("")+'</select>';
+    return '<div class="gpa-row"><input type="text" data-gi="'+i+'" data-gf="name" value="'+esc(r.name)+'" placeholder="'+esc(l.gpaName)+'" aria-label="'+esc(l.gpaName)+'"><input type="number" min="0" max="12" data-gi="'+i+'" data-gf="cr" value="'+esc(r.cr)+'" aria-label="'+esc(l.gpaCr)+'">'+grade+'<button class="x" type="button" data-gx="'+i+'" aria-label="×">×</button></div>';
   }).join("");
-  if(full!==false){$("gpaPrev").value=G.prev; $("gpaPrevH").value=G.prevH; $("gpaTarget").value=G.target}
-  var pts=0, hrs=0; G.rows.forEach(function(r){var c=+r.cr||0, p=(LETTERS.filter(function(x){return x[0]===r.g})[0]||[0,0])[1]; pts+=c*p; hrs+=c});
+  if(full!==false){$("gpaPrev").value=G.prev; $("gpaPrevH").value=G.prevH; $("gpaTarget").value=G.target; $("gpaPrev").max=top; $("gpaTarget").max=top}
+  var pts=0, hrs=0; G.rows.forEach(function(r){
+    var c=+r.cr||0, p;
+    if(num){if(r.m===""||r.m==null||isNaN(+r.m)) return; p=+r.m}
+    else p=(scale.filter(function(x){return x[0]===r.g})[0]||[0,0,0])[2];
+    pts+=c*p; hrs+=c;
+  });
   var sem=hrs?pts/hrs:0; $("gpaOut").textContent=sem.toFixed(2);
-  var pv=parseFloat(G.prev), ph=parseFloat(G.prevH), tg=parseFloat(G.target), hint=l.gpaScale;
+  var pv=parseFloat(G.prev), ph=parseFloat(G.prevH), tg=parseFloat(G.target), hint=S?(hrs?standingTxt(sem,S):""):l.gpaScale;
   if(!isNaN(pv)&&ph>0&&hrs){
-    $("gpaCumOut").textContent=((pv*ph+pts)/(ph+hrs)).toFixed(2);
-    if(!isNaN(tg)){var needSem=(tg*(ph+hrs)-pv*ph)/hrs; hint=(needSem>4?l.gpaNo:needSem<=sem?l.gpaHave:l.gpaNeed(needSem.toFixed(2)))+" "+l.gpaScale}
+    var cum=(pv*ph+pts)/(ph+hrs); $("gpaCumOut").textContent=cum.toFixed(2);
+    var better=!num||S.higher!==false;
+    if(!isNaN(tg)){var needSem=(tg*(ph+hrs)-pv*ph)/hrs, imp=better?needSem>top:needSem<(S.min||0), have=better?needSem<=sem:needSem>=sem; hint=(imp?l.gpaNo:have?l.gpaHave:l.gpaNeed(needSem.toFixed(2)))+" "+(S?standingTxt(cum,S):l.gpaScale)}
+    else if(S) hint=standingTxt(cum,S);
   }else $("gpaCumOut").textContent="—";
   $("gpaHint").textContent=hint;
 }
@@ -201,6 +229,7 @@ if(window.claude&&typeof window.claude.use==="function"){
   }).catch(function(){});
 }else if(IS_WEB){
   if(!useLocalAI()) tutorOff();   // free on-device AI for everyone; a saved Claude key switches to Claude
+  if(state.uni&&state.uni.dom) loadIndexes().then(function(){renderExamTypes(); if(route==="grades"||route==="stats"||route==="tutor") onRoute[route]&&onRoute[route]()}).catch(function(){});
   var wt=webTts(); if(wt) setupTts(wt); var wd=webDict(); if(wd){dict=wd; wireDictation()}
   renderAiKey(); var savedKey=getKey(); if(savedKey) activateKey(savedKey,false,true);
   if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});

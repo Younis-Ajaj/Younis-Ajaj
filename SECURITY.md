@@ -22,7 +22,7 @@
 2. In the repository's Settings → Pages, keep **Enforce HTTPS** ticked.
 3. Protect the publishing branch (Settings → Branches) so only reviewed changes go live.
 4. Change the site only through `younis-study/` and rebuild with `python3 younis-study/build_web.py`.
-5. Before publishing a change, run the checks: `cd younis-study && npm install && node tools/build_ai.mjs && python3 build_web.py && node tests/e2e.js` (111 checks, including CSP, accessibility, phone layout, time zones, camera-photo analysis, translation, university selection in onboarding, returning students, the free AI and service-worker updates), and `node tests/local-model.js` to run the real model.
+5. Before publishing a change, run the checks: `cd younis-study && npm install && node tools/build_ai.mjs && python3 build_web.py && node tests/e2e.js` (122 checks, including CSP, accessibility, phone layout, time zones, camera-photo analysis, translation, university selection in onboarding, returning students, the free AI and service-worker updates), and `node tests/local-model.js` to run the real model.
 
 ## Reporting a problem
 

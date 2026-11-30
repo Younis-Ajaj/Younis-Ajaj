@@ -9,7 +9,14 @@ function textOf(messages) {
 function answer(messages, images) {
   const all = textOf(messages);
   if (all.includes("mind map")) return JSON.stringify({ center: "الفرضيات", branches: [{ title: "فرضية العدم", children: ["H0", "رفض"] }, { title: "الدلالة", children: ["alpha"] }, { title: "القيمة الاحتمالية", children: ["p-value"] }, { title: "الأخطاء", children: ["النوع الأول", "النوع الثاني"] }] });
-  if (all.includes("multiple-choice")) return "```json\n" + JSON.stringify({ questions: [{ q: "ما مستوى الدلالة الشائع؟", options: ["0.05", "0.5", "5", "50"], answer: 0, why: "الأكثر استخداماً" }, { q: "ماذا تعني H0؟", options: ["فرضية العدم", "البديلة", "العينة", "المجتمع"], answer: 0, why: "تعريف" }] }) + "\n```";
+  if (all.includes("varied quiz")) return "```json\n" + JSON.stringify({ questions: [
+      { type: 'mcq', q: 'ما مستوى الدلالة الشائع؟', options: ['0.05', '0.5', '5', '50'], answer: 0, why: 'الأكثر استخداماً' },
+      { type: 'mcq', q: 'ماذا تعني H0؟', options: ['البديلة', 'فرضية العدم', 'العينة', 'المجتمع'], answer: 1, why: 'تعريف' },
+      { type: 'tf', q: 'نرفض فرضية العدم إذا كانت القيمة الاحتمالية أصغر من مستوى الدلالة.', answer: true, why: 'قاعدة القرار' },
+      { type: 'fill', q: 'احتمال رفض فرضية عدم صحيحة يسمى خطأ من النوع ____.', answer: 'الأول', why: 'تعريف' },
+      { type: 'match', q: 'صِل كل رمز بمعناه', pairs: [['H0', 'فرضية العدم'], ['H1', 'الفرضية البديلة'], ['α', 'مستوى الدلالة']], why: '' },
+      { type: 'order', q: 'رتّب خطوات اختبار الفرضيات', items: ['صياغة الفرضيات', 'اختيار مستوى الدلالة', 'حساب الإحصاءة', 'اتخاذ القرار'], why: '' },
+      { type: 'short', q: 'ما الفرق بين الخطأ من النوع الأول والثاني؟', answer: 'الأول رفض فرضية صحيحة والثاني قبول فرضية خاطئة', keys: ['رفض', 'قبول'], why: '' }] }) + "\n```";
   if (all.includes("Create up to 12 flashcards")) return JSON.stringify({ cards: [{ q: "ما ناتج 6×7؟", a: "42" }] });
   if (all.includes("professional academic translator")) return "ترجمة مجانية على الجهاز";
   return "شرح من النموذج المجاني على جهازك." + (images ? " [صور: " + images + "]" : "");

@@ -119,4 +119,27 @@
 .aiMore{margin-top:14px;border-top:1px solid var(--rule);padding-top:10px}
 .aiMore summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center}
 @media (max-width:960px){.laiBar{bottom:calc(84px + env(safe-area-inset-bottom,0px))}}
+
+/* ---------- quiz types and the university system ---------- */
+.qtag{display:inline-block;font-size:.72rem;font-weight:500;color:var(--ink-soft);border:1px solid var(--rule);border-radius:20px;padding:0 8px;margin-inline-start:6px;vertical-align:middle}
+.q .qin{margin-top:8px}
+.q textarea.qin{min-height:72px}
+.q .qin.right,.q select.right{border-color:#1f9d55;background:color-mix(in srgb,#1f9d55 10%,var(--sheet-2))}
+.q .qin.wrong,.q select.wrong{border-color:#d64545;background:color-mix(in srgb,#d64545 10%,var(--sheet-2))}
+.tfrow{display:flex;gap:10px;flex-wrap:wrap}
+.tfrow .opt{flex:1 1 120px}
+.mrow{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}
+.mrow span{flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
+.mrow select{flex:1 1 180px;width:auto;min-width:0;max-width:100%}
+.q[data-qt="order"] .mrow select{flex:0 0 72px}
+.q .why{white-space:pre-line}
+.absl li{align-items:center}
+.absc{display:inline-flex;align-items:center;gap:6px}
+.iconbtn.sm{min-width:32px;height:32px;padding:0 8px}
+.sysform .row{margin-top:8px}
+.sysform textarea{min-height:110px;font-family:inherit}
+.prow{display:flex;gap:8px;align-items:center;margin-top:6px}
+.prow select{flex:1 1 auto;width:auto}
+.prow input{flex:0 0 90px;width:90px}
+.vtag.tpl{background:color-mix(in srgb,var(--hl1) 40%,var(--sheet-2))}
 </style>

@@ -1,0 +1,24 @@
+{
+  "dom": "ammanu.edu.jo",
+  "name": {"ar": "جامعة عمّان الأهلية", "en": "Al-Ahliyya Amman University"},
+  "checked": "2026-11-30",
+  "sources": [
+    {"title": {"ar": "نظام تقدير العلامات والمعدلات", "en": "Marks and GPA grading system"}, "url": "https://www.ammanu.edu.jo/admission/marks-and-gpas-grading-system/"},
+    {"title": {"ar": "تعليمات الامتحانات والعلامات (منح درجة البكالوريوس)", "en": "Exams and grades regulations (bachelor's degree)"}, "url": "https://www.ammanu.edu.jo/media/vfegumm2/inst4.pdf"},
+    {"title": {"ar": "تعليمات المواظبة على الدوام", "en": "Class attendance regulations"}, "url": "https://www.ammanu.edu.jo/media/sxlmg4zh/inst3.pdf"}
+  ],
+  "grades": [["A","أ",4],["A-","أ-",3.75],["B+","ب+",3.5],["B","ب",3],["B-","ب-",2.75],["C+","ج+",2.5],["C","ج",2],["C-","ج-",1.75],["D+","د+",1.5],["D","د",1],["D-","د-",0.75],["F","هـ",0.5]],
+  "passCourse": 50,
+  "passCoursePts": 1,
+  "passGpa": 2,
+  "standing": [[3.65, "ممتاز", "Excellent"], [3, "جيد جداً", "Very good"], [2.5, "جيد", "Good"], [2, "مقبول", "Satisfactory"], [0, "ضعيف", "Weak"]],
+  "assess": [
+    {"k": "first", "w": 20, "weeks": "5–6"},
+    {"k": "second", "w": 20, "weeks": "11–12"},
+    {"k": "work", "w": 10},
+    {"k": "final", "w": 50}
+  ],
+  "assessAlt": {"mid": 35, "weeks": "8–9", "work": 15, "final": 50},
+  "absenceMax": 15,
+  "lecturesPerCredit": 16
+}

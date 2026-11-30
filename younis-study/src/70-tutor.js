@@ -132,26 +132,66 @@ function teach(kind,extraTopic){
   stream();
 }
 
-/* ---------- quiz and timed exam ---------- */
-var examTimer=0;
+/* ---------- quiz and timed exam: six question types, shaped by the student's university exams ---------- */
+var examTimer=0, QTYPES=["mcq","tf","fill","match","order","short"];
+/* how many of each type for each kind of exam (the free on-device model gets a lighter set) */
+var QMIX={quick:{mcq:3,tf:1,fill:1,match:1,order:1,short:1},first:{mcq:5,tf:2,fill:2,match:1,order:1,short:1},second:{mcq:5,tf:2,fill:2,match:1,order:1,short:1},final:{mcq:6,tf:3,fill:2,match:2,order:1,short:2}};
+var QMIX_LOCAL={quick:{mcq:2,tf:1,fill:1,match:1,short:1},first:{mcq:3,tf:2,fill:1,match:1,order:1,short:1},second:{mcq:3,tf:2,fill:1,match:1,order:1,short:1},final:{mcq:4,tf:2,fill:2,match:1,order:1,short:1}};
+function examKind(){var v=$("examType")?$("examType").value:"quick"; return QMIX[v]?v:"quick"}
+function examBrief(kind){
+  var s=uniSys(), part=s&&s.assess.filter(function(a){return a.k===kind})[0], uni=state.uni&&state.uni.uname?state.uni.uname:"";
+  if(kind==="first"||kind==="second") return "This is a practice version of the student's "+(kind==="first"?"first":"second")+" written test"+(part?" ("+part.w+"% of the course grade, held in week "+part.weeks+" of the semester"+(uni?" at "+uni:"")+")":"")+": cover the material taught up to that point and mix recall with application. ";
+  if(kind==="final") return "This is a practice version of the student's comprehensive written final exam"+(part?" ("+part.w+"% of the course grade"+(uni?" at "+uni:"")+")":"")+": cover the whole course, with more analytical and applied questions. ";
+  return "";
+}
 function runQuiz(base){
-  var box=$("quiz"); tctl=new AbortController(); busy(true); tErr(""); $("tutorPanel").hidden=true; $("feyBox").hidden=true;
+  var box=$("quiz"), kind=examKind(), mix=(sample&&sample.local?QMIX_LOCAL:QMIX)[kind];
+  tctl=new AbortController(); busy(true); tErr(""); $("tutorPanel").hidden=true; $("feyBox").hidden=true;
   box.innerHTML='<div class="sheet" style="margin-top:16px"><p class="soft" style="margin:0">'+L().qWriting+'</p></div>';
-  var prompt=base+"Write a demanding quiz of 8 multiple-choice questions in the style of "+(state.tutor.level==="school"?"school":"university")+" exams: ordered from easy to hard, at least half applied or analytical, with convincing wrong options. "+
-    (state.lang==="en"?"Write the questions in English.":"اكتب الأسئلة والخيارات والشرح بالعربية مع إبقاء المصطلحات العلمية بالإنجليزية بين قوسين.")+
-    "\nReturn JSON only, with no other text, in this shape: {\"questions\":[{\"q\":\"question\",\"options\":[\"a\",\"b\",\"c\",\"d\"],\"answer\":0,\"why\":\"short reason\"}]}"+
-    "\nanswer is the index of the correct option from 0 to 3; spread correct answers across positions. Before fixing each answer, solve the question yourself and confirm that exactly one option is correct and the others are definitely wrong.";
+  var want=Object.keys(mix).map(function(t){return mix[t]+" "+t}).join(", ");
+  var prompt=base+examBrief(kind)+"Write a varied quiz in the style of "+(state.tutor.level==="school"?"school":"university")+" exams with these question types: "+want+". Order from easy to hard; at least half applied or analytical. "+
+    (state.lang==="en"?"Write everything in English.":"اكتب الأسئلة والإجابات والشرح بالعربية مع إبقاء المصطلحات العلمية بالإنجليزية بين قوسين.")+
+    "\nReturn JSON only, with no other text, in this shape:\n{\"questions\":["+
+    "{\"type\":\"mcq\",\"q\":\"question\",\"options\":[\"a\",\"b\",\"c\",\"d\"],\"answer\":0,\"why\":\"short reason\"},"+
+    "{\"type\":\"tf\",\"q\":\"a statement\",\"answer\":true,\"why\":\"short reason\"},"+
+    "{\"type\":\"fill\",\"q\":\"a sentence with ____ where one key term is missing\",\"answer\":\"the term\",\"why\":\"short reason\"},"+
+    "{\"type\":\"match\",\"q\":\"Match each term with its meaning\",\"pairs\":[[\"term\",\"meaning\"],[\"term\",\"meaning\"],[\"term\",\"meaning\"]],\"why\":\"short reason\"},"+
+    "{\"type\":\"order\",\"q\":\"Put these steps in the correct order\",\"items\":[\"step 1\",\"step 2\",\"step 3\",\"step 4\"],\"why\":\"short reason\"},"+
+    "{\"type\":\"short\",\"q\":\"a question answered in one or two sentences\",\"answer\":\"model answer\",\"keys\":[\"key idea\",\"key idea\"],\"why\":\"short reason\"}]}"+
+    "\nFor mcq, answer is the index of the correct option (0-3); spread correct answers across positions, with convincing wrong options. For order, list items in the correct order (they are shuffled for the student). For fill, the answer is one or two words. Before fixing each answer, solve the question yourself and confirm it is correct.";
   sample.json(prompt,{signal:tctl.signal,cache:false,modelTier:"complex"})
     .then(function(d){
-      var qs=(d&&Array.isArray(d.questions)?d.questions:[]).filter(function(q){return q&&typeof q.q==="string"&&Array.isArray(q.options)&&q.options.length>=2&&q.answer>=0&&q.answer<q.options.length});
-      if(!qs.length) throw {code:"invalid_json"};
-      startQuiz(qs);
+      var qs=(d&&Array.isArray(d.questions)?d.questions:[]).map(normQ).filter(Boolean);
+      if(qs.length<3) throw {code:"invalid_json"};
+      startQuiz(qs,kind);
     })
-    .catch(function(e){box.innerHTML=""; if(e&&e.code==="not_granted"){tutorOff(); return} if(!e||e.code!=="cancelled") tErr(errCopy(e))})
+    .catch(function(e){
+      box.innerHTML=""; if(e&&e.code==="not_granted"){tutorOff(); return}
+      if(e&&e.code==="cancelled") return;
+      if($("tNotes").value.trim().length>200&&basicQuiz(true)) return;   // the exact local generator, from the student's own file
+      tErr(errCopy(e));
+    })
     .then(function(){busy(false)});
 }
-function startQuiz(qs){
-  quizData=qs; quizData.graded=false; quizData.course=state.tutor.course; quizData.topic=state.tutor.topic;
+/* Accept only well-formed questions, whatever the model wrote. */
+function qs_(x,max){return typeof x==="string"?x.replace(/\s+/g," ").trim().slice(0,max||400):(typeof x==="number"?String(x):"")}
+function normQ(q){
+  if(!q||typeof q!=="object") return null;
+  var t=QTYPES.indexOf(q.type)>=0?q.type:(Array.isArray(q.options)?"mcq":""), o={t:t,q:qs_(q.q,600),why:qs_(q.why,600)};
+  if(!o.q) return null;
+  if(t==="mcq"){o.options=(Array.isArray(q.options)?q.options:[]).map(function(x){return qs_(x,300)}).filter(Boolean).slice(0,6); o.answer=+q.answer; return o.options.length>=2&&o.answer>=0&&o.answer<o.options.length?o:null}
+  if(t==="tf"){var a=q.answer; o.answer=a===true||a==="true"||a===1||/^(صح|صحيح|نعم|true|t)$/i.test(String(a)); if(!(a===true||a===false||/^(true|false|صح|صحيح|خطأ|خطا|نعم|لا|0|1)$/i.test(String(a)))) return null; return o}
+  if(t==="fill"){o.answer=qs_(q.answer,80); if(!o.answer) return null; if(!/_{2,}|…|\.\.\./.test(o.q)) o.q+=" ____"; return o}
+  if(t==="match"){o.pairs=(Array.isArray(q.pairs)?q.pairs:[]).map(function(p){return Array.isArray(p)?[qs_(p[0],160),qs_(p[1],240)]:null}).filter(function(p){return p&&p[0]&&p[1]}).slice(0,5); return o.pairs.length>=2?o:null}
+  if(t==="order"){o.items=(Array.isArray(q.items)?q.items:[]).map(function(x){return qs_(x,200)}).filter(Boolean).slice(0,6); return o.items.length>=3?o:null}
+  if(t==="short"){o.answer=qs_(q.answer,600); if(!o.answer) return null; o.keys=(Array.isArray(q.keys)?q.keys:[]).map(function(x){return qs_(x,60)}).filter(Boolean).slice(0,6); if(!o.keys.length) o.keys=keyWords(o.answer); return o}
+  return null;
+}
+function keyWords(s){var seen={}; return (s.match(/[\p{L}\p{N}]+/gu)||[]).map(normW).filter(function(w){if(w.length<4||STOP[w]||seen[w]) return false; seen[w]=1; return true}).slice(0,4)}
+function shuffled(n){var a=[]; for(var i=0;i<n;i++) a.push(i); for(var j=n-1;j>0;j--){var k=Math.floor(Math.random()*(j+1)), t=a[j]; a[j]=a[k]; a[k]=t} return a}
+function startQuiz(qs,kind){
+  qs.forEach(function(q){q.t=q.t||"mcq"; if(q.t==="match") q.mix=shuffled(q.pairs.length); if(q.t==="order"){var m=shuffled(q.items.length); if(m.every(function(v,i){return v===i})) m.reverse(); q.mix=m}});
+  quizData=qs; quizData.graded=false; quizData.course=state.tutor.course; quizData.topic=state.tutor.topic; quizData.kind=kind||"quick";
   quizData.timed=$("examMode").checked&&!!sample; quizData.secs=(+$("examMin").value||15)*60; quizData.end=Date.now()+quizData.secs*1000;
   renderQuiz(); $("quiz").scrollIntoView({behavior:"smooth",block:"start"});
   clearInterval(examTimer);
@@ -162,34 +202,72 @@ function startQuiz(qs){
     if(left<=0){clearInterval(examTimer); gradeQuiz(true)}
   },250);
 }
+function qBody(q,i){
+  var l=L();
+  if(q.t==="mcq") return q.options.map(function(o,k){return '<label class="opt"><input type="radio" name="q'+i+'" value="'+k+'"><span>'+esc(o)+'</span></label>'}).join("");
+  if(q.t==="tf") return '<div class="tfrow">'+[[1,l.qTrue],[0,l.qFalse]].map(function(x){return '<label class="opt"><input type="radio" name="q'+i+'" value="'+x[0]+'"><span>'+esc(x[1])+'</span></label>'}).join("")+'</div>';
+  if(q.t==="fill") return '<input type="text" class="qin" data-qi="'+i+'" autocomplete="off" aria-label="'+esc(l.qYour)+'" placeholder="'+esc(l.qYour)+'">';
+  if(q.t==="short") return '<textarea class="qin" data-qi="'+i+'" rows="3" aria-label="'+esc(l.qYour)+'" placeholder="'+esc(l.qShortP)+'"></textarea>';
+  if(q.t==="match") return q.pairs.map(function(p,j){
+    return '<div class="mrow"><span>'+esc(p[0])+'</span><select data-qi="'+i+'" data-mj="'+j+'" aria-label="'+esc(p[0])+'"><option value="">—</option>'+q.mix.map(function(r){return '<option value="'+r+'">'+esc(q.pairs[r][1])+'</option>'}).join("")+'</select></div>';
+  }).join("");
+  if(q.t==="order") return q.mix.map(function(r,j){
+    return '<div class="mrow"><select data-qi="'+i+'" data-oj="'+r+'" aria-label="'+esc(l.qPos+": "+q.items[r])+'"><option value="">#</option>'+q.items.map(function(x,n){return '<option value="'+n+'">'+(n+1)+'</option>'}).join("")+'</select><span>'+esc(q.items[r])+'</span></div>';
+  }).join("");
+  return "";
+}
 function renderQuiz(){
   if(!quizData||quizData.graded) return;
-  var l=L();
-  $("quiz").innerHTML='<div class="sheet" style="margin-top:16px"><h3>'+l.quizH+(quizData.course?' · '+esc(quizData.course):'')+'</h3>'+
+  var l=L(), kindLbl=quizData.kind&&quizData.kind!=="quick"?examLabel(quizData.kind):"";
+  $("quiz").innerHTML='<div class="sheet" style="margin-top:16px"><h3>'+esc(kindLbl||l.quizH)+(quizData.course?' · '+esc(quizData.course):'')+'</h3>'+
     (quizData.timed?'<div class="timerbar"><span class="num" id="examLeft">'+fmt(quizData.secs)+'</span><div class="progress"><i id="examBar" style="width:100%;background:var(--hl1)"></i></div></div>':'')+
     quizData.map(function(q,i){
-      return '<fieldset class="q"><legend>'+(i+1)+". "+esc(q.q)+'</legend>'+q.options.map(function(o,k){
-        return '<label class="opt"><input type="radio" name="q'+i+'" value="'+k+'"><span>'+esc(o)+'</span></label>';
-      }).join("")+'<p class="why" hidden></p></fieldset>';
+      return '<fieldset class="q" data-qt="'+q.t+'"><legend>'+(i+1)+". "+esc(q.q)+' <span class="qtag">'+esc(l.qType[q.t])+'</span></legend>'+qBody(q,i)+'<p class="why" hidden></p></fieldset>';
     }).join("")+'<button class="btn primary" type="button" id="gradeBtn" style="margin-top:10px">'+l.grade+'</button><p class="score" id="scoreOut"></p><p class="soft small" id="scoreNote"></p></div>';
+}
+/* compare typed answers kindly: no diacritics, alef forms, "al-", punctuation or case; one typo allowed in long words */
+function normAns(s){return String(s||"").split(/\s+/).map(normW).join(" ").replace(/[^\p{L}\p{N} ]/gu,"").replace(/\s+/g," ").trim()}
+function near(a,b){
+  if(a===b) return true; if(Math.min(a.length,b.length)<5||Math.abs(a.length-b.length)>1) return false;
+  var d=0, i=0, j=0; while(i<a.length&&j<b.length){if(a[i]===b[j]){i++; j++; continue} if(++d>1) return false; if(a.length>b.length) i++; else if(b.length>a.length) j++; else{i++; j++}}
+  return d+(a.length-i)+(b.length-j)<=1;
+}
+function checkQ(q,fs){
+  var l=L(), r={ok:false,you:"—",right:""};
+  if(q.t==="mcq"||q.t==="tf"){
+    var picked=fs.querySelector("input:checked"), v=picked?+picked.value:null, ans=q.t==="tf"?(q.answer?1:0):q.answer;
+    qa(".opt",fs).forEach(function(o){var x=+o.querySelector("input").value; if(x===ans) o.classList.add("right"); else if(v===x) o.classList.add("wrong"); o.querySelector("input").disabled=true});
+    r.ok=v===ans; r.you=v===null?"—":(q.t==="tf"?(v?l.qTrue:l.qFalse):q.options[v]); r.right=q.t==="tf"?(q.answer?l.qTrue:l.qFalse):q.options[q.answer];
+  }else if(q.t==="fill"||q.t==="short"){
+    var inp=fs.querySelector(".qin"), val=inp.value.trim(); inp.disabled=true; r.you=val||"—"; r.right=q.answer;
+    if(q.t==="fill") r.ok=!!val&&near(normAns(val),normAns(q.answer));
+    else{var have=normAns(val), hit=q.keys.filter(function(k){return k&&have.indexOf(normAns(k))>=0}).length; r.ok=!!val&&hit>=Math.max(1,Math.ceil(q.keys.length/2))}
+    inp.classList.add(r.ok?"right":"wrong");
+  }else if(q.t==="match"){
+    var good=0; qa("select",fs).forEach(function(sel){var ok=sel.value!==""&&+sel.value===+sel.dataset.mj; if(ok) good++; sel.classList.add(ok?"right":"wrong"); sel.disabled=true});
+    r.ok=good===q.pairs.length; r.you=good+"/"+q.pairs.length; r.right=q.pairs.map(function(p){return p[0]+" ← "+p[1]}).join(" · ");
+  }else if(q.t==="order"){
+    var good2=0; qa("select",fs).forEach(function(sel){var ok=sel.value!==""&&+sel.value===+sel.dataset.oj; if(ok) good2++; sel.classList.add(ok?"right":"wrong"); sel.disabled=true});
+    r.ok=good2===q.items.length; r.you=good2+"/"+q.items.length; r.right=q.items.map(function(x,n){return (n+1)+". "+x}).join(" · ");
+  }
+  return r;
 }
 function gradeQuiz(auto){
   if(!quizData||quizData.graded) return;
   var right=0, added=0, l=L();
   qa("#quiz .q").forEach(function(fs,i){
-    var q=quizData[i], picked=fs.querySelector("input:checked");
-    qa(".opt",fs).forEach(function(o,k){
-      if(k===q.answer) o.classList.add("right"); else if(picked&&+picked.value===k) o.classList.add("wrong");
-      o.querySelector("input").disabled=true;
-    });
-    if(picked&&+picked.value===q.answer) right++;
-    else{state.mistakes.unshift({id:Date.now()+i,q:q.q,you:picked?q.options[+picked.value]:"—",right:q.options[q.answer],why:q.why||"",course:quizData.course||"",at:Date.now()}); added++}
-    var w=fs.querySelector(".why"); w.textContent=q.why||""; w.hidden=!q.why;
+    var q=quizData[i], r=checkQ(q,fs);
+    fs.classList.add(r.ok?"ok":"bad");
+    if(r.ok) right++;
+    else{state.mistakes.unshift({id:Date.now()+i,q:q.q,you:r.you,right:r.right,why:q.why||"",course:quizData.course||"",at:Date.now()}); added++}
+    var w=fs.querySelector(".why"), show=(q.t==="mcq"||q.t==="tf")?q.why:(r.ok?"":l.qAnswer+" "+r.right)+(q.why?(r.ok?"":"\n")+q.why:"");
+    w.textContent=show||""; w.hidden=!show;
   });
   state.mistakes=state.mistakes.slice(0,200);
   $("gradeBtn").hidden=true; quizData.graded=true; clearInterval(examTimer);
   $("scoreOut").textContent=l.score(right,quizData.length);
-  $("scoreNote").textContent=(auto?l.timeUp+" ":"")+l.toMist(added);
+  var part=uniSys()&&uniSys().assess.filter(function(a){return a.k===quizData.kind})[0];
+  $("scoreNote").textContent=(auto?l.timeUp+" ":"")+l.toMist(added)+(part?" "+l.qWorth(Math.round(right/quizData.length*part.w*10)/10,part.w):"");
   state.scores.unshift({course:quizData.course||"",topic:quizData.topic||"",right:right,total:quizData.length,at:Date.now()});
   state.scores=state.scores.slice(0,50);
   if(right===quizData.length) state.cnt.perfect++;
@@ -336,24 +414,35 @@ function basicSummary(){
   $("tutorOut").textContent=top.map(function(x,i){return (i+1)+". "+x.text}).join("\n\n")+"\n\n"+l.bTerms+": "+a.terms.slice(0,12).map(a.surface).join(state.lang==="en"?", ":"، ");
   $("ttsBtn").hidden=!tts;
 }
-function basicQuiz(){
-  var a=basicText(); if(!a) return;
+/* Exact, no-AI questions from the student's own file: choose the missing word, type it, true or false, and matching.
+   Every answer comes straight from a sentence of the file, so nothing is invented. */
+function basicQuiz(quiet){
+  var a=quiet?analyse($("tNotes").value.trim()):basicText(); if(!a||a.sents.length<6||a.terms.length<8){if(quiet) return false; return}
   var l=L(), pool=a.terms.slice(0,60), inPool={}; pool.forEach(function(k){inPool[k]=1});
-  var used={}, qs=[], ranked=a.sents.slice().sort(function(x,y){return y.score-x.score}).slice(0,60);
-  for(var i=0;i<ranked.length&&qs.length<8;i++){
-    var sn=ranked[i], best=null;
-    sn.toks.forEach(function(k){if(inPool[k]&&!used[k]&&(!best||a.w[k]>a.w[best])) best=k});
-    if(!best) continue;
+  var used={}, items=[], ranked=a.sents.slice().sort(function(x,y){return y.score-x.score}).slice(0,60);
+  ranked.forEach(function(sn){
+    if(items.length>=10) return;
+    var best=null; sn.toks.forEach(function(k){if(inPool[k]&&!used[k]&&(!best||a.w[k]>a.w[best])) best=k});
+    if(!best) return;
     var ans=null, text=sn.text.replace(/[\p{L}\p{N}]+/gu,function(w){if(ans===null&&normW(w)===best){ans=w; return "_____"} return w});
-    if(ans===null) continue; used[best]=1;
-    var others=pool.slice(0,24).filter(function(k){return k!==best&&sn.toks.indexOf(k)<0}).sort(function(){return Math.random()-0.5}).slice(0,3).map(a.surface);
-    if(others.length<3) continue;
-    var opts=others.concat([ans]).sort(function(){return Math.random()-0.5});
-    qs.push({q:l.bFill+text,options:opts,answer:opts.indexOf(ans),why:sn.text});
-  }
-  if(qs.length<3){tErr(l.bShort); return}
+    if(ans===null) return; used[best]=1; items.push({sn:sn,key:best,ans:ans,blank:text});
+  });
+  var qs=[], others=function(it,n){return pool.slice(0,24).filter(function(k){return k!==it.key&&it.sn.toks.indexOf(k)<0}).sort(function(){return Math.random()-0.5}).slice(0,n).map(a.surface)};
+  items.forEach(function(it,i){
+    var kind=["mcq","tf","fill","mcq","tf","fill","mcq","mcq"][i]||"mcq";
+    if(kind==="mcq"){var o=others(it,3); if(o.length<3) return; var opts=o.concat([it.ans]).sort(function(){return Math.random()-0.5}); qs.push({t:"mcq",q:l.bFill+it.blank,options:opts,answer:opts.indexOf(it.ans),why:it.sn.text})}
+    else if(kind==="fill") qs.push({t:"fill",q:l.bType+it.blank,answer:it.ans,why:it.sn.text});
+    else{
+      var swap=others(it,1)[0], truth=!swap||Math.random()<0.5;
+      qs.push({t:"tf",q:l.bTf+(truth?it.sn.text:it.blank.replace("_____",swap)),answer:truth,why:truth?"":l.bRight+" "+it.sn.text});
+    }
+  });
+  // one matching question: three terms and the sentences they complete
+  var m=items.slice(-3);
+  if(m.length===3) qs.push({t:"match",q:l.bMatch,pairs:m.map(function(it){return [it.ans,it.blank.length>110?it.blank.slice(0,110)+"…":it.blank]}),why:""});
+  if(qs.length<3){if(quiet) return false; tErr(l.bShort); return}
   $("tutorPanel").hidden=true; state.tutor=Object.assign(state.tutor||{},{course:l.bFile,topic:l.bAuto});
-  startQuiz(qs);
+  startQuiz(qs,examKind()); return true;
 }
 
 $("tutor").addEventListener("click",function(e){
@@ -376,7 +465,7 @@ $("tAsk").addEventListener("keydown",function(e){if(e.key==="Enter") askMore()})
 $("tStop").onclick=function(){if(tctl) tctl.abort(); stopTts()};
 function setLevel(v){qa("[data-level]").forEach(function(b){b.setAttribute("aria-pressed",String(b.dataset.level===v))})}
 function fillTutor(){
-  var t=state.tutor||{};
+  var t=state.tutor||{}; renderExamTypes();
   $("tMajor").value=t.major||""; $("tCourse").value=t.course||""; $("tTopic").value=t.topic||""; $("tSchool").value=t.school||""; setLevel(t.level==="school"?"school":"uni"); renderHistory();
 }
 function tutorOff(){

@@ -51,7 +51,14 @@ function sse(text) {
     const prompt = JSON.stringify(body.messages || '');
     let text = 'شرح تجريبي من المعلّم.';
     if (prompt.includes('mind map')) text = JSON.stringify({ center: 'الفرضيات', branches: [{ title: 'فرضية العدم', children: ['H0', 'رفض'] }, { title: 'الدلالة', children: ['alpha'] }, { title: 'القيمة الاحتمالية', children: ['p-value'] }, { title: 'الأخطاء', children: ['النوع الأول', 'النوع الثاني'] }] });
-    else if (prompt.includes('multiple-choice')) text = JSON.stringify({ questions: [{ q: 'ما مستوى الدلالة الشائع؟', options: ['0.05', '0.5', '5', '50'], answer: 0, why: 'الأكثر استخداماً' }, { q: 'ماذا تعني H0؟', options: ['فرضية العدم', 'البديلة', 'العينة', 'المجتمع'], answer: 0, why: 'تعريف' }] });
+    else if (prompt.includes('varied quiz')) text = JSON.stringify({ questions: [
+      { type: 'mcq', q: 'ما مستوى الدلالة الشائع؟', options: ['0.05', '0.5', '5', '50'], answer: 0, why: 'الأكثر استخداماً' },
+      { type: 'mcq', q: 'ماذا تعني H0؟', options: ['البديلة', 'فرضية العدم', 'العينة', 'المجتمع'], answer: 1, why: 'تعريف' },
+      { type: 'tf', q: 'نرفض فرضية العدم إذا كانت القيمة الاحتمالية أصغر من مستوى الدلالة.', answer: true, why: 'قاعدة القرار' },
+      { type: 'fill', q: 'احتمال رفض فرضية عدم صحيحة يسمى خطأ من النوع ____.', answer: 'الأول', why: 'تعريف' },
+      { type: 'match', q: 'صِل كل رمز بمعناه', pairs: [['H0', 'فرضية العدم'], ['H1', 'الفرضية البديلة'], ['α', 'مستوى الدلالة']], why: '' },
+      { type: 'order', q: 'رتّب خطوات اختبار الفرضيات', items: ['صياغة الفرضيات', 'اختيار مستوى الدلالة', 'حساب الإحصاءة', 'اتخاذ القرار'], why: '' },
+      { type: 'short', q: 'ما الفرق بين الخطأ من النوع الأول والثاني؟', answer: 'الأول رفض فرضية صحيحة والثاني قبول فرضية خاطئة', keys: ['رفض', 'قبول'], why: '' }] });
     else if (prompt.includes('most exam-relevant flashcards')) text = JSON.stringify({ cards: [{ q: 'ما القيمة الاحتمالية؟', a: 'احتمال نتائج متطرفة بافتراض H0' }, { q: 'ما الخطأ من النوع الأول؟', a: 'رفض H0 وهي صحيحة' }] });
     else if (prompt.includes('Feynman')) text = JSON.stringify({ score: 84, good: ['فهمت H0'], gaps: ['الدلالة'], wrong: [], better: 'شرح أفضل', next: 'سؤال' });
     else if (prompt.includes('Create up to 12 flashcards')) text = JSON.stringify({ cards: [{ q: 'ما ناتج 6×7؟', a: '42' }, { q: 'ما الجذر التربيعي لـ 49؟', a: '7' }] });
@@ -108,6 +115,12 @@ function sse(text) {
   check('plan built and Today shown', await p.isVisible('#v-today') && (await p.$$('#todayList .block')).length > 0);
   const uniSaved = await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('studyplan.v1')); return s.uni.dom + '|' + s.uni.pid + '|' + Object.keys(s.uni.st).filter(k => s.uni.st[k] === 'n').sort().join(',') + '|' + s.profile.major });
   check("onboarding saves university, major and this semester's courses", uniSaved === 'ammanu.edu.jo|data-science-and-artificial-intelligence|01006146,03007306|علم البيانات و الذكاء الاصطناعي', uniSaved);
+  await p.evaluate(() => location.hash = 'grades'); await p.waitForTimeout(900);
+  const aauOpts = await p.$$eval('#gpaRows select >> nth=0 >> option', os => os.map(o => o.textContent));
+  check("grades follow the university's official scale (أ- = 3.75, هـ = 0.50)", aauOpts.some(t => t.includes('أ- (A-) · 3.75')) && aauOpts.some(t => t.includes('هـ (F) · 0.50')), aauOpts.slice(0, 3).join(' | '));
+  await p.fill('#gp_first', '18'); await p.fill('#gp_second', '15'); await p.fill('#gp_work', '9'); await p.waitForTimeout(200);
+  check('marks typed per the university distribution add up, and the final is out of 50', (await p.inputValue('#gNow')) === '42' && (await p.inputValue('#gFinal')) === '50', (await p.inputValue('#gNow')) + ' / ' + (await p.inputValue('#gFinal')));
+  await p.evaluate(() => location.hash = 'today'); await p.waitForTimeout(300);
   check('no "My university" page in the navigation', !(await p.$$eval('#sideNav a', as => as.map(a => a.dataset.v))).includes('uni'));
   check('greeting uses the name', (await p.textContent('#greet')).includes('سارة'));
   check('prayer card shown', await p.isVisible('#prayBox'));
@@ -171,9 +184,27 @@ function sse(text) {
   await p.click('[data-mode="explain"]'); await p.waitForTimeout(900);
   check('explain answers from the free model', (await p.textContent('#tutorOut')).includes('النموذج المجاني'));
   await p.click('[data-mode="quiz"]'); await p.waitForTimeout(900);
-  const nq = (await p.$$('#quiz .q')).length; check('free model writes a quiz (JSON read from a fenced reply)', nq === 2, 'n=' + nq);
+  const nq = (await p.$$('#quiz .q')).length; check('free model writes a quiz (JSON read from a fenced reply)', nq === 7, 'n=' + nq);
+  const types = await p.$$eval('#quiz .q', fs => fs.map(f => f.dataset.qt).join(','));
+  check('the quiz mixes six question types', types === 'mcq,mcq,tf,fill,match,order,short', types);
+  check('exam types follow the university: first 20%, second 20%, final 50%', (await p.$$eval('#examType option', os => os.map(o => o.textContent).join('|'))) === 'اختبار سريع|الاختبار الأول (20%)|الاختبار الثاني (20%)|الامتحان النهائي الشامل (50%)', await p.$$eval('#examType option', os => os.map(o => o.textContent).join('|')));
+
+  // answer every type correctly: mcq, mcq, true/false, typed word (with a prefix and no diacritics), matching, ordering, short answer
+  await p.evaluate(() => {
+    const qs = [...document.querySelectorAll('#quiz .q')];
+    qs[0].querySelectorAll('input')[0].click(); qs[1].querySelectorAll('input')[1].click(); qs[2].querySelector('input[value="1"]').click();
+    qs[3].querySelector('.qin').value = 'الاول';
+    qs[4].querySelectorAll('select').forEach(s => { s.value = s.dataset.mj });
+    qs[5].querySelectorAll('select').forEach(s => { s.value = s.dataset.oj });
+    qs[6].querySelector('.qin').value = 'الأول هو رفض فرضية صحيحة، والثاني قبول فرضية خاطئة';
+  });
   await p.click('#gradeBtn'); await p.waitForTimeout(300); await D();
-  check('unanswered quiz fills the mistake notebook', (await p.evaluate(() => JSON.parse(localStorage.getItem('studyplan.v1')).mistakes.length)) >= nq);
+  check('every question type is graded: 7 of 7 when all answers are right', (await p.textContent('#scoreOut')).includes('7') && (await p.$$('#quiz .q.ok')).length === 7, await p.textContent('#scoreOut'));
+
+  await p.selectOption('#examType', 'final'); await p.click('[data-mode="quiz"]'); await p.waitForTimeout(900);
+  await p.click('#gradeBtn'); await p.waitForTimeout(300); await D();
+  check('a final-exam practice shows its weight and fills the mistake notebook', (await p.textContent('#quiz h3')).includes('النهائي') && (await p.textContent('#scoreNote')).includes('من 50') && (await p.evaluate(() => JSON.parse(localStorage.getItem('studyplan.v1')).mistakes.length)) >= 7, await p.textContent('#scoreNote'));
+  await p.selectOption('#examType', 'quick');
   await p.click('[data-mode="map"]'); await p.waitForTimeout(900); await D();
   check('free model draws a mind map', (await p.$$('#tutorExtra .mapnode')).length >= 8);
   await p.evaluate(() => location.hash = 'lens'); await p.waitForTimeout(400);
@@ -198,7 +229,7 @@ function sse(text) {
   await p.click('[data-mode="map"]'); await p.waitForTimeout(1500); await D();
   check('mind map renders', (await p.$$('#tutorExtra .mapnode')).length >= 8);
   await p.check('#examMode'); await p.click('[data-mode="quiz"]'); await p.waitForTimeout(1500); await D();
-  check('timed AI quiz renders with timer', (await p.$$('#quiz .q')).length === 2 && await p.isVisible('#examLeft'));
+  check('timed AI quiz renders with timer', (await p.$$('#quiz .q')).length === 7 && await p.isVisible('#examLeft'));
   await p.click('[data-mode="cards"]'); await p.waitForTimeout(1500); await D();
   await p.click('#acAdd'); await p.waitForTimeout(300); await D();
   check('AI cards added to the deck', (await p.evaluate(() => JSON.parse(localStorage.getItem('studyplan.v1')).cards.length)) >= 3);
@@ -264,6 +295,9 @@ function sse(text) {
   check('passing a 3-hour course adds 3 hours', (await p.textContent('.grad')).includes('3 من 132'), (await p.textContent('.grad p')).slice(0, 60));
   const nextTxt = await p.textContent('.grad .sheet.pink');
   check("its dependent course (already 'taking now') is listed under this semester, not offered again", nextTxt.includes('مقدمة في البرمجة') && (await p.$$eval('.grad .nextlist >> nth=0 >> li', ls => ls.map(l => l.textContent))).every(t => !t.includes('مقدمة في البرمجة')));
+  check("Progress shows the university's verified system: marks 20/20/10/50 and the 15% absence rule", await p.isVisible('#sysCard') && (await p.textContent('#sysCard')).includes('نظام رسمي موثّق') && (await p.textContent('#sysCard')).includes('15%') && (await p.textContent('#sysCard')).includes('50%'));
+  await p.click('#sysCard [data-u="abs"][data-v="1"]'); await p.waitForTimeout(300);
+  check('absence counter per course follows the rule (3 credit hours × 16 lectures × 15% = 7)', (await p.textContent('#sysCard .absl')).includes('غبت 1 من 7'), (await p.textContent('#sysCard .absl')).slice(0, 80));
   await p.evaluate(() => location.hash = 'uni'); await p.waitForTimeout(500);
   check('old #uni links open the tracker in Progress', (await p.evaluate(() => location.hash)) === '#stats' && await p.isVisible('#gradSec'));
   // a university without a verified plan: pick it in the onboarding sheet, then search its own site (Claude key)
@@ -275,6 +309,14 @@ function sse(text) {
   await p.click('#oUniList button'); await p.waitForTimeout(400);
   await p.fill('#oMajor', 'علم الحاسوب'); await p.click('#onbNext'); await p.waitForTimeout(900);
   check('saving returns to Progress with the new university', !(await p.isVisible('#onb')) && (await p.evaluate(() => location.hash)) === '#stats' && (await p.evaluate(() => JSON.parse(localStorage.getItem('studyplan.v1')).uni.dom)) === 'ju.edu.jo');
+  check('a university without a verified system gets the common system of its country, clearly labelled', (await p.textContent('#sysCard')).includes('النظام الشائع في بلدك'));
+  await p.click('[data-u="sysedit"]'); await p.waitForTimeout(300);
+  await p.selectOption('#sysTpl', 'sa5'); await p.waitForTimeout(300); await p.fill('#sysAbs', '25'); await p.click('[data-u="syssave"]'); await p.waitForTimeout(400);
+  check('the student can edit the system, and it is saved as theirs', (await p.textContent('#sysCard')).includes('أدخلته أنت') && (await p.textContent('#sysCard')).includes('25%'));
+  await p.evaluate(() => location.hash = 'grades'); await p.waitForTimeout(400);
+  check('the GPA calculator follows the edited system (5-point scale)', (await p.$$eval('#gpaRows select >> nth=0 >> option', os => os.map(o => o.textContent))).some(t => t.includes('5.00')));
+  await p.evaluate(() => location.hash = 'stats'); await p.waitForTimeout(800);
+  await p.click('[data-u="sysreset"]'); await p.waitForTimeout(300);
   await p.click('[data-u="aiprogs"]'); await p.waitForTimeout(1500);
   check("AI search is restricted to the university's domain", !!lastSearch && lastSearch.tools[0].allowed_domains[0] === 'ju.edu.jo', lastSearch ? JSON.stringify(lastSearch.tools[0]) : 'none');
   check('AI-found majors listed with sources', (await p.$$('[data-u="aiprog"]')).length === 2 && await p.isVisible('.srcline a'));
@@ -287,6 +329,7 @@ function sse(text) {
   await p.evaluate(() => location.hash = 'grades'); await p.waitForTimeout(300);
   await p.fill('#gNow', '45'); await p.fill('#gFinal', '40');
   const g = await p.textContent('#gOut'); check('final calculator: need 15 of 40 for 60', g.includes('15 من 40'), g.slice(0, 80));
+  check('the pass line follows the university (60% in the common Jordanian scale)', g.includes('للنجاح (60)'), g.slice(0, 120));
   await p.evaluate(() => { document.querySelectorAll('#gpaRows select').forEach((s, i) => { s.value = i % 2 ? 'B' : 'A'; s.dispatchEvent(new Event('input', { bubbles: true })) }) });
   const nr = (await p.$$('#gpaRows select')).length; let sum = 0; for (let i = 0; i < nr; i++) sum += (i % 2 ? 3 : 4); const exp = (sum / nr).toFixed(2);
   const gp = await p.textContent('#gpaOut'); check('GPA of alternating A/B matches hand calculation', gp.trim() === exp, gp + ' vs ' + exp + ' (' + nr + ' rows)');
@@ -381,7 +424,8 @@ function sse(text) {
   await n.fill('#tNotes', LONG); await n.click('[data-mode="summary"]'); await n.waitForTimeout(300);
   check('unsupported browser: basic summary works', (await n.textContent('#tutorOut')).length > 100);
   await n.click('[data-mode="quiz"]'); await n.waitForTimeout(300);
-  check('unsupported browser: basic quiz has questions', (await n.$$('#quiz .q')).length >= 3);
+  const bt = await n.$$eval('#quiz .q', fs => fs.map(f => f.dataset.qt));
+  check('unsupported browser: the exact quiz from the file mixes types (choice, true/false, typed, matching)', bt.length >= 6 && ['mcq', 'tf', 'fill', 'match'].every(t => bt.includes(t)), bt.join(','));
   check('unsupported browser: no errors', nErr.length === 0, nErr.slice(0, 2).join(' | '));
   await nctx.close();
 
