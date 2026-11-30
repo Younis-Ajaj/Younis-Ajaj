@@ -136,7 +136,7 @@ function teach(kind,extraTopic){
 var examTimer=0, QTYPES=["mcq","tf","fill","match","order","short"];
 /* how many of each type for each kind of exam (the free on-device model gets a lighter set) */
 var QMIX={quick:{mcq:3,tf:1,fill:1,match:1,order:1,short:1},first:{mcq:5,tf:2,fill:2,match:1,order:1,short:1},second:{mcq:5,tf:2,fill:2,match:1,order:1,short:1},final:{mcq:6,tf:3,fill:2,match:2,order:1,short:2}};
-var QMIX_LOCAL={quick:{mcq:2,tf:1,fill:1,match:1,short:1},first:{mcq:3,tf:2,fill:1,match:1,order:1,short:1},second:{mcq:3,tf:2,fill:1,match:1,order:1,short:1},final:{mcq:4,tf:2,fill:2,match:1,order:1,short:1}};
+var QMIX_LOCAL={quick:{mcq:1,tf:1,fill:1,match:1,order:1,short:1},first:{mcq:3,tf:2,fill:1,match:1,order:1,short:1},second:{mcq:3,tf:2,fill:1,match:1,order:1,short:1},final:{mcq:4,tf:2,fill:2,match:1,order:1,short:1}};
 function examKind(){var v=$("examType")?$("examType").value:"quick"; return QMIX[v]?v:"quick"}
 function examBrief(kind){
   var s=uniSys(), part=s&&s.assess.filter(function(a){return a.k===kind})[0], uni=state.uni&&state.uni.uname?state.uni.uname:"";
@@ -151,15 +151,16 @@ function runQuiz(base){
   var want=Object.keys(mix).map(function(t){return mix[t]+" "+t}).join(", ");
   var prompt=base+examBrief(kind)+"Write a varied quiz in the style of "+(state.tutor.level==="school"?"school":"university")+" exams with these question types: "+want+". Order from easy to hard; at least half applied or analytical. "+
     (state.lang==="en"?"Write everything in English.":"اكتب الأسئلة والإجابات والشرح بالعربية مع إبقاء المصطلحات العلمية بالإنجليزية بين قوسين.")+
-    "\nReturn JSON only, with no other text, in this shape:\n{\"questions\":["+
-    "{\"type\":\"mcq\",\"q\":\"question\",\"options\":[\"a\",\"b\",\"c\",\"d\"],\"answer\":0,\"why\":\"short reason\"},"+
-    "{\"type\":\"tf\",\"q\":\"a statement\",\"answer\":true,\"why\":\"short reason\"},"+
-    "{\"type\":\"fill\",\"q\":\"a sentence with ____ where one key term is missing\",\"answer\":\"the term\",\"why\":\"short reason\"},"+
-    "{\"type\":\"match\",\"q\":\"Match each term with its meaning\",\"pairs\":[[\"term\",\"meaning\"],[\"term\",\"meaning\"],[\"term\",\"meaning\"]],\"why\":\"short reason\"},"+
-    "{\"type\":\"order\",\"q\":\"Put these steps in the correct order\",\"items\":[\"step 1\",\"step 2\",\"step 3\",\"step 4\"],\"why\":\"short reason\"},"+
-    "{\"type\":\"short\",\"q\":\"a question answered in one or two sentences\",\"answer\":\"model answer\",\"keys\":[\"key idea\",\"key idea\"],\"why\":\"short reason\"}]}"+
+    "\nReturn JSON only, with no other text. Replace every <...> with real content about the topic; never copy the placeholders:\n{\"questions\":["+
+    "{\"type\":\"mcq\",\"q\":\"<question>\",\"options\":[\"<option>\",\"<option>\",\"<option>\",\"<option>\"],\"answer\":<index of the correct option>,\"why\":\"<reason>\"},"+
+    "{\"type\":\"tf\",\"q\":\"<statement>\",\"answer\":<true or false>,\"why\":\"<reason>\"},"+
+    "{\"type\":\"fill\",\"q\":\"<sentence with ____ in place of one key term>\",\"answer\":\"<the missing term>\",\"why\":\"<reason>\"},"+
+    "{\"type\":\"match\",\"q\":\"<instruction>\",\"pairs\":[[\"<term>\",\"<its meaning>\"],[\"<term>\",\"<its meaning>\"],[\"<term>\",\"<its meaning>\"]],\"why\":\"<reason>\"},"+
+    "{\"type\":\"order\",\"q\":\"<instruction>\",\"items\":[\"<first real step>\",\"<second real step>\",\"<third real step>\",\"<fourth real step>\"],\"why\":\"<reason>\"},"+
+    "{\"type\":\"short\",\"q\":\"<question answered in one or two sentences>\",\"answer\":\"<model answer>\",\"keys\":[\"<key word>\",\"<key word>\"],\"why\":\"<reason>\"}]}"+
     "\nFor mcq, answer is the index of the correct option (0-3); spread correct answers across positions, with convincing wrong options. For order, list items in the correct order (they are shuffled for the student). For fill, the answer is one or two words. Before fixing each answer, solve the question yourself and confirm it is correct.";
-  sample.json(prompt,{signal:tctl.signal,cache:false,modelTier:"complex"})
+  var sys=state.lang==="en"?"You write exam questions in English.":"أنت تكتب أسئلة امتحانات جامعية باللغة العربية الفصحى. اكتب كل الأسئلة والخيارات والإجابات والشرح بالعربية، وضع المصطلح العلمي بالإنجليزية بين قوسين عند أول ذكر له.";
+  sample.json(prompt,{system:sys,signal:tctl.signal,cache:false,modelTier:"complex"})
     .then(function(d){
       var qs=(d&&Array.isArray(d.questions)?d.questions:[]).map(normQ).filter(Boolean);
       if(qs.length<3) throw {code:"invalid_json"};
@@ -175,15 +176,17 @@ function runQuiz(base){
 }
 /* Accept only well-formed questions, whatever the model wrote. */
 function qs_(x,max){return typeof x==="string"?x.replace(/\s+/g," ").trim().slice(0,max||400):(typeof x==="number"?String(x):"")}
+function isPlaceholder(x){return /<[^>]{1,40}>/.test(x)||/^(step|item|term|meaning|option|question|statement|answer|reason)\s*\d*\.?$/i.test(String(x).trim())||/^(a|b|c|d)$/i.test(String(x).trim())}
 function normQ(q){
   if(!q||typeof q!=="object") return null;
+  if(JSON.stringify(q).match(/<[^>]{1,40}>|"step \d/i)) return null;
   var t=QTYPES.indexOf(q.type)>=0?q.type:(Array.isArray(q.options)?"mcq":""), o={t:t,q:qs_(q.q,600),why:qs_(q.why,600)};
   if(!o.q) return null;
-  if(t==="mcq"){o.options=(Array.isArray(q.options)?q.options:[]).map(function(x){return qs_(x,300)}).filter(Boolean).slice(0,6); o.answer=+q.answer; return o.options.length>=2&&o.answer>=0&&o.answer<o.options.length?o:null}
+  if(t==="mcq"){o.options=(Array.isArray(q.options)?q.options:[]).map(function(x){return qs_(x,300)}).filter(function(x){return x&&!isPlaceholder(x)}).slice(0,6); o.answer=+q.answer; return o.options.length>=2&&o.answer>=0&&o.answer<o.options.length?o:null}
   if(t==="tf"){var a=q.answer; o.answer=a===true||a==="true"||a===1||/^(صح|صحيح|نعم|true|t)$/i.test(String(a)); if(!(a===true||a===false||/^(true|false|صح|صحيح|خطأ|خطا|نعم|لا|0|1)$/i.test(String(a)))) return null; return o}
   if(t==="fill"){o.answer=qs_(q.answer,80); if(!o.answer) return null; if(!/_{2,}|…|\.\.\./.test(o.q)) o.q+=" ____"; return o}
   if(t==="match"){o.pairs=(Array.isArray(q.pairs)?q.pairs:[]).map(function(p){return Array.isArray(p)?[qs_(p[0],160),qs_(p[1],240)]:null}).filter(function(p){return p&&p[0]&&p[1]}).slice(0,5); return o.pairs.length>=2?o:null}
-  if(t==="order"){o.items=(Array.isArray(q.items)?q.items:[]).map(function(x){return qs_(x,200)}).filter(Boolean).slice(0,6); return o.items.length>=3?o:null}
+  if(t==="order"){o.items=(Array.isArray(q.items)?q.items:[]).map(function(x){return qs_(x,200)}).filter(function(x){return x&&!isPlaceholder(x)}).slice(0,6); return o.items.length>=3?o:null}
   if(t==="short"){o.answer=qs_(q.answer,600); if(!o.answer) return null; o.keys=(Array.isArray(q.keys)?q.keys:[]).map(function(x){return qs_(x,60)}).filter(Boolean).slice(0,6); if(!o.keys.length) o.keys=keyWords(o.answer); return o}
   return null;
 }
