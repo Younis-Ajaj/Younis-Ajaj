@@ -776,9 +776,9 @@ function examBrief(kind){
 function glossaryPrompt(kind){
   var t=state.tutor||{}, n=$("tNotes").value.trim(), all=kind==="final";
   return [
-    {role:"user",content:"Course: Biology. Topic: The cell.\nList the 4 most important terms of this topic, one per line as \"term: definition\", then a line STEPS, then the 3 steps of its main process in order."},
+    {role:"user",content:"Course: الأحياء (Biology). Topic: الخلية (The cell).\nIn English, list the 4 most important terms of this topic, one per line as \"term: definition\", then a line STEPS, then the 3 steps of its main process in order."},
     {role:"assistant",content:"Cell membrane: the layer around the cell that controls what enters and leaves.\nNucleus: the organelle that holds the genetic material and controls the cell.\nMitochondrion: the organelle that produces the cell's energy.\nRibosome: the organelle that makes proteins.\nSTEPS\n1. The genetic material is copied\n2. The nucleus divides\n3. The cytoplasm divides"},
-    {role:"user",content:"Course: "+(t.course||"")+". Topic: "+(t.topic||"")+"."+(n?"\nUse these notes:\n"+n.slice(0,2500):"")+"\nList the 8 most important terms of this topic"+(all?" across the whole course":"")+", one per line as \"term: definition\", then a line STEPS, then the 4 steps of its main procedure in order."}
+    {role:"user",content:"Course: "+(t.course||"")+". Topic: "+(t.topic||"")+"."+(n?"\nUse these notes:\n"+n.slice(0,2500):"")+"\nIn English, list the 8 most important terms of this topic"+(all?" across the whole course":"")+", one per line as \"term: definition\", then a line STEPS, then the 4 steps of its main procedure in order. Write nothing else."}
   ];
 }
 function delatex(x){return String(x||"").replace(/\$+([^$]*)\$+/g,function(m,t){return t.replace(/\\alpha/g,"α").replace(/\\beta/g,"β").replace(/\\mu/g,"μ").replace(/\\sigma/g,"σ").replace(/[_{}\\]/g,"")})}
@@ -834,12 +834,15 @@ function localQuiz(kind){
   box.innerHTML='<div class="sheet" style="margin-top:16px"><p class="soft" style="margin:0" id="gqStatus">'+esc(l.gqStep1)+'</p></div>';
   function status(x){var st=$("gqStatus"); if(st) st.textContent=x}
   function dbg(label,text,g){try{if(localStorage.getItem("younis.debug")==="1") console.info("[younis quiz] "+label+":\n"+text+"\n[younis quiz] parsed: "+JSON.stringify(g))}catch(x){}}
-  var sys="You are an expert, precise university lecturer.", english=null;
-  sample(glossaryPrompt(kind),{system:sys,signal:tctl.signal,cache:false,onText:function(r){var g=parseGlossary(r.text); status(l.gqProgress(g.pairs.length,g.steps.length))}})
-  .then(function(r){
-    english=parseGlossary(r.text); dbg("glossary reply",r.text,english);
-    if(english.pairs.length<4) throw {code:"invalid_json"};
-    return english;
+  var sys="You are an expert, precise university lecturer. You always answer in English, in exactly the format asked.";
+  function ask(){
+    return sample(glossaryPrompt(kind),{system:sys,precise:true,signal:tctl.signal,cache:false,onText:function(r){var g=parseGlossary(r.text); status(l.gqProgress(g.pairs.length,g.steps.length))}})
+      .then(function(r){var g=parseGlossary(r.text); dbg("glossary reply",r.text,g); return g});
+  }
+  ask().then(function(g){
+    if(g.pairs.length>=4) return g;
+    status(l.gqStep1);   // a reply that is not a usable list: ask once more
+    return ask().then(function(g2){if(g2.pairs.length<4) throw {code:"invalid_json"}; return g2});
   }).then(function(g){
     var qs=quizFromGlossary(g,mix);
     if(qs.length<3) throw {code:"invalid_json"};
@@ -2708,11 +2711,12 @@ function laiRun(input,opts){
   var job=LAI.chain.then(function(){return laiLoad(false)}).then(function(){
     if(opts.signal&&opts.signal.aborted) throw {code:"cancelled",text:""};
     var gpu=LAI.device!=="wasm", c=laiConvert(input,opts), id=++LAI.seq;
-    var maxTokens=opts.json?(gpu?1400:1000):(gpu?1536:768);
+    var maxTokens=opts.precise?(gpu?700:520):opts.json?(gpu?1400:1000):(gpu?1536:768);
     return new Promise(function(ok,no){
       var j=LAI.jobs[id]={text:"",onText:opts.onText,ok:ok,no:function(e){no(e)}};
       if(opts.signal) opts.signal.addEventListener("abort",function(){if(LAI.jobs[id]){LAI.w&&LAI.w.postMessage({type:"stop",id:id}); j.no({code:"cancelled",text:j.text}); delete LAI.jobs[id]}},{once:true});
-      var sampling=opts.json?{temperature:0.2,top_p:0.8,top_k:20,repetition_penalty:1.05}:(c.images.length?{temperature:0.7,top_p:0.8,top_k:20,repetition_penalty:1.05}:{temperature:0.7,top_p:0.8,top_k:20,repetition_penalty:1.1});
+      // short structured answers (JSON, a glossary) need a steady format: low temperature
+      var sampling=(opts.json||opts.precise)?{temperature:0.2,top_p:0.8,top_k:20,repetition_penalty:1.05}:(c.images.length?{temperature:0.7,top_p:0.8,top_k:20,repetition_penalty:1.05}:{temperature:0.7,top_p:0.8,top_k:20,repetition_penalty:1.1});
       LAI.w.postMessage({type:"gen",id:id,messages:c.messages,images:c.images,maxTokens:maxTokens,sampling:sampling});
     });
   });
