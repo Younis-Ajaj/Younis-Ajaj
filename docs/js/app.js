@@ -2615,7 +2615,7 @@ function laiRun(input,opts){
   var job=LAI.chain.then(function(){return laiLoad(false)}).then(function(){
     if(opts.signal&&opts.signal.aborted) throw {code:"cancelled",text:""};
     var gpu=LAI.device!=="wasm", c=laiConvert(input,opts), id=++LAI.seq;
-    var maxTokens=opts.json?(gpu?1200:700):(gpu?1536:768);
+    var maxTokens=opts.json?(gpu?1400:1000):(gpu?1536:768);
     return new Promise(function(ok,no){
       var j=LAI.jobs[id]={text:"",onText:opts.onText,ok:ok,no:function(e){no(e)}};
       if(opts.signal) opts.signal.addEventListener("abort",function(){if(LAI.jobs[id]){LAI.w&&LAI.w.postMessage({type:"stop",id:id}); j.no({code:"cancelled",text:j.text}); delete LAI.jobs[id]}},{once:true});
@@ -2632,6 +2632,20 @@ function laiJsonParse(t){
   var a=t.indexOf("{"), b=t.lastIndexOf("}");
   if(a>=0&&b>a){try{return JSON.parse(t.slice(a,b+1))}catch(e){}
     try{return JSON.parse(t.slice(a,b+1).replace(/,\s*([}\]])/g,"$1").replace(/[“”]/g,'"'))}catch(e){}}
+  // a reply cut off by the length limit: keep every complete object inside the "questions"/"cards" array
+  var arrAt=t.search(/"(questions|cards|branches|exams|items)"\s*:\s*\[/);
+  if(arrAt>=0){
+    var key=t.slice(arrAt).match(/"(\w+)"/)[1], i=t.indexOf("[",arrAt)+1, depth=0, start=-1, inStr=false, esc=false, got=[];
+    for(;i<t.length;i++){
+      var ch=t[i];
+      if(inStr){if(esc) esc=false; else if(ch==="\\") esc=true; else if(ch==='"') inStr=false; continue}
+      if(ch==='"'){inStr=true; continue}
+      if(ch==="{"){if(depth===0) start=i; depth++}
+      else if(ch==="}"){depth--; if(depth===0&&start>=0){try{got.push(JSON.parse(t.slice(start,i+1)))}catch(e){} start=-1}}
+      else if(ch==="]"&&depth===0) break;
+    }
+    if(got.length){var o={}; o[key]=got; return o}
+  }
   var x=t.indexOf("["), y=t.lastIndexOf("]");
   if(x>=0&&y>x){try{var arr=JSON.parse(t.slice(x,y+1)); return {items:arr,cards:arr,questions:arr}}catch(e){}}
   return null;
@@ -2642,7 +2656,7 @@ function makeLocalSample(){
     var o=Object.assign({},opts||{},{json:true,onText:null}), sys=(o.system?o.system+"\n":"")+"Reply with valid JSON only, no other text.";
     o.system=sys;
     return laiRun(input,o).then(function(r){
-      var j=laiJsonParse(r.text); if(j) return j;
+      var j=laiJsonParse(r.text); if(j&&!(Array.isArray(j.questions)&&j.questions.length<3)) return j;
       return laiRun(input,o).then(function(r2){var j2=laiJsonParse(r2.text); if(j2) return j2; throw {code:"invalid_json"}});
     });
   };
