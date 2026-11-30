@@ -149,34 +149,38 @@ function examBrief(kind){
    on-topic thing (the topic's key terms with short definitions, and the steps of its main procedure), it is
    accurate and fast. The app then builds all six question types from that list, so every question is about
    the topic, every wrong option is a real definition from the same topic, and every answer is known. */
+/* A small model follows a worked example far better than abstract instructions, and knows academic subjects best
+   in English: a short conversation with one solved example asks for the topic's glossary in English. Real runs
+   showed its translations to Arabic spoil correct content, so terms stay in English (as most university courses
+   in these fields are taught) inside Arabic question frames. */
 function glossaryPrompt(kind){
-  var t=state.tutor||{}, n=$("tNotes").value.trim(), en=state.lang==="en";
-  var scope=kind==="final"?(en?" Cover the whole course.":" غطِّ المادة كلها."):"";
-  if(en) return "You are an expert university lecturer. Course: "+(t.course||"")+". Topic: "+(t.topic||"")+"."+(n?"\nUse the student's notes first:\n"+n.slice(0,3000):"")+
-    "\nWrite the 8 most important terms of the topic \""+(t.topic||"")+"\" itself, one per line, exactly like this:\nterm: a precise one-sentence definition"+scope+
-    "\nThen a line with the word: STEPS\nThen the 4 steps of the main procedure of this topic, in the correct order, one per line starting with its number.\nWrite nothing else.";
-  return "أنت محاضر جامعي خبير. المادة: "+(t.course||"")+". الموضوع: "+(t.topic||"")+"."+(n?"\nاعتمد أولاً على مادة الطالب:\n"+n.slice(0,3000):"")+
-    "\nاكتب أهم 8 مصطلحات في موضوع «"+(t.topic||"")+"» نفسه، كل مصطلح في سطر بهذا الشكل بالضبط:\nالمصطلح: تعريفه الدقيق في جملة واحدة قصيرة"+scope+
-    "\nثم سطراً فيه كلمة: الخطوات\nثم 4 خطوات مرتبة لإجراء أساسي في هذا الموضوع، كل خطوة في سطر يبدأ برقمها.\nلا تكتب أي شيء آخر.";
+  var t=state.tutor||{}, n=$("tNotes").value.trim(), all=kind==="final";
+  return [
+    {role:"user",content:"Course: Biology. Topic: The cell.\nList the 4 most important terms of this topic, one per line as \"term: definition\", then a line STEPS, then the 3 steps of its main process in order."},
+    {role:"assistant",content:"Cell membrane: the layer around the cell that controls what enters and leaves.\nNucleus: the organelle that holds the genetic material and controls the cell.\nMitochondrion: the organelle that produces the cell's energy.\nRibosome: the organelle that makes proteins.\nSTEPS\n1. The genetic material is copied\n2. The nucleus divides\n3. The cytoplasm divides"},
+    {role:"user",content:"Course: "+(t.course||"")+". Topic: "+(t.topic||"")+"."+(n?"\nUse these notes:\n"+n.slice(0,2500):"")+"\nList the 8 most important terms of this topic"+(all?" across the whole course":"")+", one per line as \"term: definition\", then a line STEPS, then the 4 steps of its main procedure in order."}
+  ];
 }
-function cleanBit(x){return String(x||"").replace(/\*\*|__|`/g,"").replace(/^[\s\-–•*\d.)٠-٩]+/,"").replace(/\s+/g," ").trim()}
+function delatex(x){return String(x||"").replace(/\$+([^$]*)\$+/g,function(m,t){return t.replace(/\\alpha/g,"α").replace(/\\beta/g,"β").replace(/\\mu/g,"μ").replace(/\\sigma/g,"σ").replace(/[_{}\\]/g,"")})}
+function cleanBit(x){return delatex(x).replace(/\*\*|__|`/g,"").replace(/^[\s\-–•*\d.)٠-٩]+/,"").replace(/\s+/g," ").trim()}
+function firstSentence(x){var m=String(x).match(/^(.{20,}?[.;؛])\s/); return (m?m[1]:String(x)).replace(/[.;؛]$/,"").trim()}
 function parseGlossary(text){
   var pairs=[], steps=[], seen={}, inSteps=false, pending="";
   String(text||"").split(/\n+/).forEach(function(line){
-    var raw=line.trim(); if(!raw) return;
+    var raw=line.trim(); if(!raw||/^#/.test(raw)) return;   // markdown headings are not terms
     // a term alone on its line, then its definition on the next line
     if(pending&&!/[:：]/.test(raw)&&!/^(الخطوات|steps)/i.test(raw)&&raw.split(" ").length>=3){raw=pending+": "+raw; pending=""}
     if(/^[#*\s]*(الخطوات|steps)\s*[*]*\s*$/i.test(raw.replace(/[:：]/g,""))){inSteps=true; return}   // (\b does not work next to Arabic letters)
-    if(inSteps){var m=raw.match(/^[\s*]*[\d٠-٩]+\s*[.)\-–:]\s*(.+)$/); if(m){var st=cleanBit(m[1]); if(st.length>=4&&steps.indexOf(st)<0) steps.push(st.slice(0,160))} return}
+    if(inSteps){var m=raw.match(/^[\s*]*[\d٠-٩]+\s*[.)\-–:]\s*(.+)$/); if(m){var st=cleanBit(m[1]), c=st.search(/[:：]/); if(c>=6&&st.slice(0,c).split(" ").length>=2) st=st.slice(0,c).trim(); if(st.length>=4&&steps.indexOf(st)<0) steps.push(st.slice(0,120))} return}
     // "term: definition", "term - definition", "term – definition", or a bold term followed by its definition
     var i=raw.search(/[:：]/), sep=1;
     if(i<1){var m2=raw.match(/^(.{2,60}?)\s+[-–—]\s+/); if(m2){i=m2[1].length; sep=m2[0].length-m2[1].length}}
     if(i<1){var m3=raw.match(/^\s*[\d.)\-*•\s]*\*\*([^*]{2,60})\*\*\s*(.+)$/); if(m3){raw=m3[1]+": "+m3[2]; i=m3[1].length; sep=1}}
     if(i<1){pending=cleanBit(raw); return}
-    var term=cleanBit(raw.slice(0,i)), def=cleanBit(raw.slice(i+sep));
+    var term=cleanBit(raw.slice(0,i)), def=firstSentence(cleanBit(raw.slice(i+sep)));
     if(!def&&term){pending=term; return}
     var tw=term.split(" ").length, dw=def.split(" ").length, k=normAns(term);
-    if(!term||!def||tw>6||dw<3||seen[k]||isPlaceholder(term)||/^(المصطلح|term|definition|التعريف)$/i.test(term)) return;
+    if(!term||!def||tw>6||dw<3||seen[k]||isPlaceholder(term)||/^(المصطلح|term|terms|definition|التعريف|المصطلحات)$/i.test(term)||/\b(topic|course)\b|الموضوع|المادة/i.test(term)) return;
     seen[k]=1; pairs.push([term.slice(0,80),def.slice(0,240)]);
   });
   return {pairs:pairs.slice(0,10),steps:steps.slice(0,6)};
@@ -208,12 +212,15 @@ function localQuiz(kind){
   var box=$("quiz"), l=L(), mix=QMIX_LOCAL[kind];
   tctl=new AbortController(); busy(true); tErr(""); $("tutorPanel").hidden=true; $("feyBox").hidden=true;
   box.innerHTML='<div class="sheet" style="margin-top:16px"><p class="soft" style="margin:0" id="gqStatus">'+esc(l.gqStep1)+'</p></div>';
-  sample(glossaryPrompt(kind),{signal:tctl.signal,cache:false,onText:function(r){
-    var g=parseGlossary(r.text), st=$("gqStatus"); if(st) st.textContent=l.gqProgress(g.pairs.length,g.steps.length);
-  }}).then(function(r){
-    var g=parseGlossary(r.text);
-    try{if(localStorage.getItem("younis.debug")==="1") console.info("[younis quiz] glossary reply:\n"+r.text+"\n[younis quiz] parsed: "+JSON.stringify(g))}catch(x){}
-    if(g.pairs.length<4) throw {code:"invalid_json"};
+  function status(x){var st=$("gqStatus"); if(st) st.textContent=x}
+  function dbg(label,text,g){try{if(localStorage.getItem("younis.debug")==="1") console.info("[younis quiz] "+label+":\n"+text+"\n[younis quiz] parsed: "+JSON.stringify(g))}catch(x){}}
+  var sys="You are an expert, precise university lecturer.", english=null;
+  sample(glossaryPrompt(kind),{system:sys,signal:tctl.signal,cache:false,onText:function(r){var g=parseGlossary(r.text); status(l.gqProgress(g.pairs.length,g.steps.length))}})
+  .then(function(r){
+    english=parseGlossary(r.text); dbg("glossary reply",r.text,english);
+    if(english.pairs.length<4) throw {code:"invalid_json"};
+    return english;
+  }).then(function(g){
     var qs=quizFromGlossary(g,mix);
     if(qs.length<3) throw {code:"invalid_json"};
     startQuiz(qs,kind);

@@ -1,6 +1,6 @@
-const CACHE="younis-ae15e645c6";
+const CACHE="younis-05819838fc";
 const AI_CACHE="younis-ai-645fbc1210";   // the AI worker and ONNX Runtime: kept across deploys until the worker changes
-const ASSETS=["./", "./index.html", "./js/i18n.js?v=8d20813c3c", "./js/web.js?v=1617d98249", "./js/app.js?v=237e7e4344", "./manifest.webmanifest", "./fonts/fonts.css", "./icons/icon-192.png", "./icons/icon-512.png", "./data/unis/index.json", "./data/catalog/index.json"];
+const ASSETS=["./", "./index.html", "./js/i18n.js?v=8d20813c3c", "./js/web.js?v=1617d98249", "./js/app.js?v=53ffa5dd3c", "./manifest.webmanifest", "./fonts/fonts.css", "./icons/icon-192.png", "./icons/icon-512.png", "./data/unis/index.json", "./data/catalog/index.json"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)));self.skipWaiting()});
 // delete only our own old caches: "transformers-cache" (the downloaded model) must survive every update
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith("younis-")&&k!==CACHE&&k!==AI_CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
