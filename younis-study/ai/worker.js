@@ -80,11 +80,12 @@ async function toImage(blob) {
   return img.rgb();
 }
 
-async function generate({ id, messages, images, maxTokens, sampling }) {
+async function generate({ id, messages, images, maxTokens, sampling, prefill }) {
   if (cancelled.delete(id)) return;   // stopped while it was still waiting in the queue
   running = id;
   stop.reset();
-  const text = processor.apply_chat_template(messages, { add_generation_prompt: true, enable_thinking: false });
+  // prefill: the reply starts with this text and the model continues it (keeps a small model on format)
+  const text = processor.apply_chat_template(messages, { add_generation_prompt: true, enable_thinking: false }) + (prefill || "");
   const pics = [];
   for (const b of images || []) pics.push(await toImage(b));
   const inputs = pics.length ? await processor(text, pics.length === 1 ? pics[0] : pics) : await processor(text);

@@ -157,13 +157,13 @@ function laiRun(input,opts){
   var job=LAI.chain.then(function(){return laiLoad(false)}).then(function(){
     if(opts.signal&&opts.signal.aborted) throw {code:"cancelled",text:""};
     var gpu=LAI.device!=="wasm", c=laiConvert(input,opts), id=++LAI.seq;
-    var maxTokens=opts.precise?(gpu?700:520):opts.json?(gpu?1400:1000):(gpu?1536:768);
+    var maxTokens=opts.maxTokens||opts.precise?(opts.maxTokens||(gpu?700:520)):opts.json?(gpu?1400:1000):(gpu?1536:768);
     return new Promise(function(ok,no){
-      var j=LAI.jobs[id]={text:"",onText:opts.onText,ok:ok,no:function(e){no(e)}};
+      var j=LAI.jobs[id]={text:opts.prefill||"",onText:opts.onText,ok:ok,no:function(e){no(e)}};
       if(opts.signal) opts.signal.addEventListener("abort",function(){if(LAI.jobs[id]){LAI.w&&LAI.w.postMessage({type:"stop",id:id}); j.no({code:"cancelled",text:j.text}); delete LAI.jobs[id]}},{once:true});
       // short structured answers (JSON, a glossary) need a steady format: low temperature
       var sampling=(opts.json||opts.precise)?{temperature:0.2,top_p:0.8,top_k:20,repetition_penalty:1.05}:(c.images.length?{temperature:0.7,top_p:0.8,top_k:20,repetition_penalty:1.05}:{temperature:0.7,top_p:0.8,top_k:20,repetition_penalty:1.1});
-      LAI.w.postMessage({type:"gen",id:id,messages:c.messages,images:c.images,maxTokens:maxTokens,sampling:sampling});
+      LAI.w.postMessage({type:"gen",id:id,messages:c.messages,images:c.images,maxTokens:maxTokens,sampling:sampling,prefill:opts.prefill||""});
     });
   });
   LAI.chain=job.catch(function(){});   // one request at a time; a failed one doesn't block the next

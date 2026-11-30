@@ -773,13 +773,29 @@ function examBrief(kind){
    in English: a short conversation with one solved example asks for the topic's glossary in English. Real runs
    showed its translations to Arabic spoil correct content, so terms stay in English (as most university courses
    in these fields are taught) inside Arabic question frames. */
-function glossaryPrompt(kind){
-  var t=state.tutor||{}, n=$("tNotes").value.trim(), all=kind==="final";
+function glossaryPrompt(kind,en){
+  var t=en||state.tutor||{}, n=$("tNotes").value.trim(), all=kind==="final";
   return [
-    {role:"user",content:"Course: الأحياء (Biology). Topic: الخلية (The cell).\nIn English, list the 4 most important terms of this topic, one per line as \"term: definition\", then a line STEPS, then the 3 steps of its main process in order."},
-    {role:"assistant",content:"Cell membrane: the layer around the cell that controls what enters and leaves.\nNucleus: the organelle that holds the genetic material and controls the cell.\nMitochondrion: the organelle that produces the cell's energy.\nRibosome: the organelle that makes proteins.\nSTEPS\n1. The genetic material is copied\n2. The nucleus divides\n3. The cytoplasm divides"},
+    {role:"user",content:"Course: Biology. Topic: The cell.\nIn English, list the 4 most important terms of this topic, one per line as \"term: definition\", then a line STEPS, then the 3 steps of its main process in order."},
+    {role:"assistant",content:"## Key terms of The cell (Biology)\n1. Cell membrane: the layer around the cell that controls what enters and leaves.\n2. Nucleus: the organelle that holds the genetic material and controls the cell.\n3. Mitochondrion: the organelle that produces the cell's energy.\n4. Ribosome: the organelle that makes proteins.\nSTEPS\n1. The genetic material is copied\n2. The nucleus divides\n3. The cytoplasm divides"},
     {role:"user",content:"Course: "+(t.course||"")+". Topic: "+(t.topic||"")+"."+(n?"\nUse these notes:\n"+n.slice(0,2500):"")+"\nIn English, list the 8 most important terms of this topic"+(all?" across the whole course":"")+", one per line as \"term: definition\", then a line STEPS, then the 4 steps of its main procedure in order. Write nothing else."}
   ];
+}
+/* The course and topic as the student typed them (often Arabic), in English: a tiny call with one example.
+   The glossary request is then all English, and the reply starts with the topic's name (prefill). */
+var AR_RE=/[\u0600-\u06FF]/;
+function topicInEnglish(){
+  var t=state.tutor||{}, c=String(t.course||"").trim(), p=String(t.topic||"").trim();
+  if(!AR_RE.test(c+p)) return Promise.resolve({course:c,topic:p});
+  return sample([
+    {role:"user",content:"Translate this study course and topic to English. Reply only as: Course | Topic\nالأحياء | الخلية"},
+    {role:"assistant",content:"Biology | The cell"},
+    {role:"user",content:"Translate this study course and topic to English. Reply only as: Course | Topic\n"+(c||"-")+" | "+(p||c)}
+  ],{precise:true,maxTokens:24,signal:tctl.signal,cache:false}).then(function(r){
+    var bits=String(r.text||"").split("\n")[0].replace(/[*"`]/g,"").split("|").map(function(x){return x.trim()});
+    function ok(x){return x&&x.length<=80&&!AR_RE.test(x)&&/[a-z]/i.test(x)}
+    return {course:ok(bits[0])?bits[0]:c, topic:ok(bits[1])?bits[1]:p};
+  }).catch(function(e){if(e&&e.code==="cancelled") throw e; return {course:c,topic:p}});
 }
 function delatex(x){return String(x||"").replace(/\$+([^$]*)\$+/g,function(m,t){return t.replace(/\\alpha/g,"α").replace(/\\beta/g,"β").replace(/\\mu/g,"μ").replace(/\\sigma/g,"σ").replace(/[_{}\\]/g,"")})}
 function cleanBit(x){return delatex(x).replace(/\*\*|__|`/g,"").replace(/^[\s\-–•*\d.)٠-٩]+/,"").replace(/\s+/g," ").trim()}
@@ -835,11 +851,13 @@ function localQuiz(kind){
   function status(x){var st=$("gqStatus"); if(st) st.textContent=x}
   function dbg(label,text,g){try{if(localStorage.getItem("younis.debug")==="1") console.info("[younis quiz] "+label+":\n"+text+"\n[younis quiz] parsed: "+JSON.stringify(g))}catch(x){}}
   var sys="You are an expert, precise university lecturer. You always answer in English, in exactly the format asked.";
+  var en=null;
   function ask(){
-    return sample(glossaryPrompt(kind),{system:sys,precise:true,signal:tctl.signal,cache:false,onText:function(r){var g=parseGlossary(r.text); status(l.gqProgress(g.pairs.length,g.steps.length))}})
+    var start="## Key terms of "+(en.topic||en.course)+(en.course&&en.topic?" ("+en.course+")":"")+"\n1. ";
+    return sample(glossaryPrompt(kind,en),{system:sys,precise:true,prefill:start,signal:tctl.signal,cache:false,onText:function(r){var g=parseGlossary(r.text); status(l.gqProgress(g.pairs.length,g.steps.length))}})
       .then(function(r){var g=parseGlossary(r.text); dbg("glossary reply",r.text,g); return g});
   }
-  ask().then(function(g){
+  topicInEnglish().then(function(x){en=x; return ask()}).then(function(g){
     if(g.pairs.length>=4) return g;
     status(l.gqStep1);   // a reply that is not a usable list: ask once more
     return ask().then(function(g2){if(g2.pairs.length<4) throw {code:"invalid_json"}; return g2});
@@ -2585,7 +2603,7 @@ function laiChoose(k){
   laiSetModel(k); try{localStorage.setItem("younis.lai",k)}catch(e){}
   laiBar(); renderAiKey();
 }
-var AI_WORKER="js/ai-worker.js?v=645fbc1210";   // the build adds ?v=<hash>
+var AI_WORKER="js/ai-worker.js?v=17e479076e";   // the build adds ?v=<hash>
 function laiSupported(){
   try{return IS_WEB&&typeof Worker==="function"&&typeof WebAssembly==="object"&&"caches" in window&&typeof TextDecoderStream!=="undefined"}catch(e){return false}
 }
@@ -2711,13 +2729,13 @@ function laiRun(input,opts){
   var job=LAI.chain.then(function(){return laiLoad(false)}).then(function(){
     if(opts.signal&&opts.signal.aborted) throw {code:"cancelled",text:""};
     var gpu=LAI.device!=="wasm", c=laiConvert(input,opts), id=++LAI.seq;
-    var maxTokens=opts.precise?(gpu?700:520):opts.json?(gpu?1400:1000):(gpu?1536:768);
+    var maxTokens=opts.maxTokens||opts.precise?(opts.maxTokens||(gpu?700:520)):opts.json?(gpu?1400:1000):(gpu?1536:768);
     return new Promise(function(ok,no){
-      var j=LAI.jobs[id]={text:"",onText:opts.onText,ok:ok,no:function(e){no(e)}};
+      var j=LAI.jobs[id]={text:opts.prefill||"",onText:opts.onText,ok:ok,no:function(e){no(e)}};
       if(opts.signal) opts.signal.addEventListener("abort",function(){if(LAI.jobs[id]){LAI.w&&LAI.w.postMessage({type:"stop",id:id}); j.no({code:"cancelled",text:j.text}); delete LAI.jobs[id]}},{once:true});
       // short structured answers (JSON, a glossary) need a steady format: low temperature
       var sampling=(opts.json||opts.precise)?{temperature:0.2,top_p:0.8,top_k:20,repetition_penalty:1.05}:(c.images.length?{temperature:0.7,top_p:0.8,top_k:20,repetition_penalty:1.05}:{temperature:0.7,top_p:0.8,top_k:20,repetition_penalty:1.1});
-      LAI.w.postMessage({type:"gen",id:id,messages:c.messages,images:c.images,maxTokens:maxTokens,sampling:sampling});
+      LAI.w.postMessage({type:"gen",id:id,messages:c.messages,images:c.images,maxTokens:maxTokens,sampling:sampling,prefill:opts.prefill||""});
     });
   });
   LAI.chain=job.catch(function(){});   // one request at a time; a failed one doesn't block the next
